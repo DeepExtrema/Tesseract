@@ -279,7 +279,10 @@ def test_undo_move_tool_raises_cleanly_when_nothing_to_undo():
 
 
 def test_librarian_status_before_first_sweep():
-    assert server.librarian_status() == {"status": "no sweep yet"}
+    result = server.librarian_status()
+    assert result["status"] == "no sweep yet"
+    assert result["state_scope"] == "selected_machine_state"
+    assert result["vault_history"]["status"] == "missing"
 
 
 def test_librarian_status_after_sweep(vault_dir):
