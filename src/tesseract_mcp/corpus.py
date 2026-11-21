@@ -19,6 +19,7 @@ import os
 import threading
 import time
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -66,14 +67,30 @@ class Note:
 
 @dataclass(frozen=True, eq=False)
 class Snapshot:
-    """The notes of one refresh. Immutable: searches read it without locks."""
+    """The notes of one refresh. Immutable: searches read it without locks.
+
+    ``ordered`` is every note in path order, superseded ones included, as the
+    metadata tools list them; ``live`` is the searchable subset in that order.
+    """
 
     generation: int
     by_rel: dict[str, Note]
+    ordered: tuple[Note, ...]
     live: tuple[Note, ...]
     position: dict[str, int]
     totals: np.ndarray
     named: dict[tuple[str, ...], tuple[int, ...]]
+
+    def under(self, folder_parts: tuple[str, ...]) -> Sequence[Note]:
+        """Every note below the folder, superseded ones included, in path
+        order."""
+        depth = len(folder_parts)
+        if not depth:
+            return self.ordered
+        return [
+            n for n in self.ordered
+            if len(n.parts) > depth and n.parts[:depth] == folder_parts
+        ]
 
     def select(
         self, tags: list[str] | None, folder_parts: tuple[str, ...]
@@ -208,12 +225,8 @@ class NoteIndex:
             return self._snapshot  # type: ignore[return-value]
 
     def _build_snapshot(self) -> Snapshot:
-        live = tuple(
-            sorted(
-                (n for n in self._notes.values() if not n.superseded),
-                key=lambda n: n.sort_key,
-            )
-        )
+        ordered = tuple(sorted(self._notes.values(), key=lambda n: n.sort_key))
+        live = tuple(n for n in ordered if not n.superseded)
         named: dict[tuple[str, ...], list[int]] = {}
         for i, note in enumerate(live):
             for name in note.names:
@@ -221,6 +234,7 @@ class NoteIndex:
         return Snapshot(
             generation=self._generation,
             by_rel=self._notes,
+            ordered=ordered,
             live=live,
             position={n.rel: i for i, n in enumerate(live)},
             totals=np.array([n.total for n in live], dtype=np.float64),

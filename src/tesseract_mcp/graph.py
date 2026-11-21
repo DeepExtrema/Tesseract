@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from .search import as_str_list, iter_note_files, parse_frontmatter
+from . import corpus
+from .search import iter_note_files
 from .vault import Vault
 
 _WIKILINK = re.compile(r"\[\[([^\]|#]+)")
@@ -29,18 +30,18 @@ def query_notes(
     limit: int = 50,
 ) -> list[dict]:
     """Dataview-lite: filter notes by frontmatter fields, return metadata."""
+    folder_parts = corpus.folder_parts(vault, folder)
+    want = {t.casefold() for t in tags} if tags else None
     results: list[dict] = []
-    for path, rel in iter_note_files(vault, folder):
-        meta = parse_frontmatter(path.read_text(encoding="utf-8", errors="ignore"))
+    for note in corpus.refresh(vault).under(folder_parts):
+        meta = note.meta
         if project is not None and str(meta.get("project", "")).casefold() != project.casefold():
             continue
-        if tags:
-            note_tags = {t.casefold() for t in as_str_list(meta.get("tags"))}
-            if not {t.casefold() for t in tags} <= note_tags:
-                continue
-        if project is None and not tags and not meta:
+        if want is not None and not want <= note.tags:
+            continue
+        if project is None and want is None and not meta:
             continue  # plain listing: only notes WITH frontmatter
-        results.append({"path": rel, "frontmatter": {k: _json_safe(v) for k, v in meta.items()}})
+        results.append({"path": note.rel, "frontmatter": {k: _json_safe(v) for k, v in meta.items()}})
         if len(results) >= limit:
             break
     return results
