@@ -3,8 +3,8 @@
 A search must see the vault as it is on disk now, and a vault is thousands of
 notes, so each refresh walks the tree with ``os.scandir`` (one ``stat`` per
 file) and re-reads only the notes whose file stamp changed. Parsed frontmatter,
-BM25 term counts and the content hash ride along with the text, so no search
-ever re-parses an unchanged note.
+BM25 term counts, wikilink targets and the content hash ride along with the
+text, so no search or metadata tool ever re-parses an unchanged note.
 
 The stamp is ``(mtime_ns, ctime_ns, size, inode)``. A file rewritten twice
 inside the filesystem's timestamp granularity can keep the same stamp, so a
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import threading
 import time
 from collections import Counter
@@ -63,6 +64,8 @@ class Note:
     total: int
     names: tuple[tuple[str, ...], ...]
     sha256: str
+    links: frozenset[str]
+    checkbox: bool
 
 
 @dataclass(frozen=True, eq=False)
@@ -122,6 +125,25 @@ def name_tokens(rel: str, meta: dict) -> tuple[tuple[str, ...], ...]:
     return tuple(dict.fromkeys(t for t in map(tuple, map(bm25.tokenize, names)) if t))
 
 
+_WIKILINK = re.compile(r"\[\[([^\]|#]+)")
+
+
+def link_names(text: str) -> frozenset[str]:
+    """Case-folded file names the note's ``[[wikilinks]]`` point at, folder
+    and heading or alias dropped: ``[[Work/Plan#Goals|plan]]`` is ``plan``."""
+    if "[[" not in text:
+        return frozenset()
+    return frozenset(
+        link.strip().split("/")[-1].casefold() for link in _WIKILINK.findall(text)
+    )
+
+
+def has_checkbox(text: str) -> bool:
+    """True when the text holds a Markdown checkbox. Every task line
+    ``tasks.list_tasks`` reads holds one, so it skips notes without."""
+    return "[ ] " in text or "[x] " in text or "[X] " in text
+
+
 def _sort_key(parts: tuple[str, ...]) -> tuple[str, ...]:
     # Path ordering compares components (case-folded where the platform folds
     # case), not the joined string: "Work/y.md" sorts before "Work Log/x.md".
@@ -158,6 +180,8 @@ def _build_note(
         total=len(tokens) + TITLE_WEIGHT * len(title),
         names=name_tokens(rel, meta),
         sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        links=link_names(text),
+        checkbox=has_checkbox(text),
     )
 
 

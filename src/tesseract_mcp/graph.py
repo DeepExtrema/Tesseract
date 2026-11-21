@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from datetime import datetime
 
 from . import corpus
-from .search import iter_note_files
 from .vault import Vault
-
-_WIKILINK = re.compile(r"\[\[([^\]|#]+)")
 
 
 def _json_safe(value):
@@ -53,26 +49,21 @@ def get_backlinks(vault: Vault, path: str, limit: int = 20) -> list[str]:
     order inside each group."""
     target = vault.resolve(path)
     stem = target.stem.casefold()
-    hits: list[str] = []
-    for p, rel in iter_note_files(vault):
-        if p == target:
-            continue
-        text = p.read_text(encoding="utf-8", errors="ignore")
-        for link in _WIKILINK.findall(text):
-            link_stem = link.strip().split("/")[-1].casefold()
-            if link_stem == stem:
-                hits.append(rel)
-                break
+    hits = [
+        note.rel
+        for note in corpus.refresh(vault).ordered
+        if stem in note.links and vault.root.joinpath(*note.parts) != target
+    ]
     hits.sort(key=lambda r: (r.startswith("Claude/Graph/"), r))
     return hits[: max(0, limit)]
 
 
 def list_recent(vault: Vault, n: int = 10) -> list[dict]:
-    """Most recently modified notes, newest first."""
-    entries = [
-        (path.stat().st_mtime, rel) for path, rel in iter_note_files(vault)
-    ]
-    entries.sort(reverse=True)
+    """Most recently modified notes, newest first; notes modified in the same
+    instant in reverse path-string order."""
+    entries = sorted(
+        ((note.mtime, note.rel) for note in corpus.refresh(vault).ordered), reverse=True
+    )
     return [
         {
             "path": rel,
