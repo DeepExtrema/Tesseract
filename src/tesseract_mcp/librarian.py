@@ -707,13 +707,12 @@ def status(vault: Vault) -> dict:
                "note": "No sweep is recorded in this machine's selected state "
                        "directory; retained vault reports do not establish "
                        "local cache health."}
-        stale = _live_stale_proposals(vault)
-        if stale:  # a synced block can hold stale items before any local sweep
-            out["stale_proposals"] = stale
+        # a synced block can hold stale items before any local sweep
+        out["health"] = {"stale_proposals": _live_stale_proposals(vault)}
         return out
     except (ValueError, OSError) as e:
         return {**provenance, "status": "state file unreadable",
-                "error": str(e), "path": str(p)}
+                "error": str(e)}
     # the synced proposals block is the truth on every machine; the stored
     # health count only reflects this machine's last applying sweep
     health = state.get("health")

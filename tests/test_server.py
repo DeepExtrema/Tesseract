@@ -283,6 +283,8 @@ def test_librarian_status_before_first_sweep():
     assert result["status"] == "no sweep yet"
     assert result["state_scope"] == "selected_machine_state"
     assert result["vault_history"]["status"] == "missing"
+    assert result["health"] == {"stale_proposals": 0}
+    assert "stale_proposals" not in result
 
 
 def test_librarian_status_after_sweep(vault_dir):

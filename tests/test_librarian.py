@@ -85,6 +85,7 @@ def test_status_survives_corrupt_state_file(vault):
     result = librarian.status(vault)
     assert result["status"] == "state file unreadable"
     assert "error" in result
+    assert "path" not in result
 
 
 def test_status_distinguishes_retained_history_from_missing_local_state(vault):
@@ -102,8 +103,25 @@ def test_status_distinguishes_retained_history_from_missing_local_state(vault):
     assert result["vault_history"]["sweep_count"] == 2
     assert result["vault_history"]["latest_reported_sweep"] == "2026-08-28 07:00"
     assert "last_sweep" not in result
-    assert "health" not in result
+    assert result["health"] == {"stale_proposals": 0}
+    assert "stale_proposals" not in result
     assert not librarian.state_path(vault).exists()
+
+
+def test_status_counts_stale_proposals_before_any_local_sweep(vault):
+    from tesseract_mcp import organizer
+
+    block = organizer.render_proposal_block([{
+        "state": "needs-resolution", "path": "Loose.md", "suggested": "02 - Space",
+        "share": "0.9", "reason": "test", "proposed": "2026-01-01",
+        "stale_since": "2026-02-01"}])
+    vault.write(organizer.ORGANIZER_NOTE, organizer._NOTE_SEED + "\n" + block + "\n")
+
+    result = librarian.status(vault)
+
+    assert result["status"] == "no sweep yet"
+    assert result["health"]["stale_proposals"] == 1
+    assert "stale_proposals" not in result
 
 
 @pytest.mark.parametrize("override", [False, True])
