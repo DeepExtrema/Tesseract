@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-11-30)
 
 ### Highlights
 
@@ -14,9 +14,10 @@
 
 ### Upgrade notes
 
-- Two defaults changed: agent moves are off until you set `TESSERACT_AGENT_MOVES_PER_DAY`, and the Librarian is limited to 10 moves per run and 20 per day.
+- Three defaults changed: agent moves are off until you set `TESSERACT_AGENT_MOVES_PER_DAY`, the Librarian is limited to 10 moves per run and 20 per day, and `get_backlinks` returns at most 20 notes unless you pass `limit`.
 - The `rank-bm25` dependency is removed. Reinstall the package with `pip install -e .`.
 - The first search writes fallback vectors to `note_vectors.npz` in the state folder. The older `fallback_embeddings.json` stays in place.
+- `mcp_sync --check` reports existing `tesseract`, `fetch` and `arxiv` registrations as drifted. Re-register `fetch` and `arxiv` (`claude mcp remove --scope user <name>`, then run `mcp_sync`): they fail to start with MCP SDK 2.x without the new pin. Re-registering `tesseract` is optional. Environment variables you added to an entry yourself are not carried over.
 
 ### All changes
 
@@ -45,6 +46,14 @@
 - Filing proposals live in one managed block in `Claude/Organizer.md` in place of a new section per sweep. Ticking a line dismisses it; a proposal unanswered for 30 days moves to "Needs resolution" and is reported by `organize_vault`, `librarian_status` and the digest.
 - `log_session` and `upsert_concept` take an optional `origin`, stored in the frontmatter of new session notes and new concepts and never interpreted by the server.
 - Added `docs/AGENT_INSTALL.md`, a procedure for an agent installing Tesseract for a user: vault writes after a yes per step, client configuration changes run by the user.
+- **Default changed:** `get_backlinks` returns at most 20 notes; pass `limit` for more. Source notes come first, then `Claude/Graph` entity notes, each group in path order.
+- `related_notes` and `context_bundle` reject `hops` below 1 with an error. Zero and negative values used to be treated as 1.
+- `context_bundle` takes `related_limit` (default 20), the total number of related notes it returns, and a search hit no longer appears among its own related notes.
+- `write_note` to a path outside `Claude/` takes the caretaker lock, so it is refused while a sweep is running, as `undo_move` is. Writes under `Claude/` are unaffected.
+- `librarian_status` reports this machine's sweep state (`state_scope`, `state_path`) apart from the sweep reports kept in `Claude/Librarian.md` (`vault_history`), which may come from another machine. It no longer creates the state folder. `stale_proposals` is always under `health`; before any sweep it used to be a top-level key.
+- `mcp_sync` registers the tesseract server with `TESSERACT_STATE_DIR` set: the value in the environment running the sync if there is one, otherwise the folder derived from the vault path. A client started with a different home folder then uses the same caches and caretaker lock as the scheduled sweep.
+- The `fetch` and `arxiv` entries in `mcp-servers.json` are pinned to MCP SDK 1.x (`--with mcp~=1.0`), because both fail to start with 2.x.
+- The README lists the Librarian and agent move limits under "Default limits" instead of "Opt-in hardening", and `evals/README.md` has a baseline row for the ranking as shipped.
 
 ## 0.1.0
 

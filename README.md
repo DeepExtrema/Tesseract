@@ -296,7 +296,7 @@ unless a call explicitly confirms otherwise.
 | | `recall_bundle` | Read-only raw material for `/digest` (`mode="digest"`) and `/resume` (`mode="resume"`) |
 | | `read_note` | Read any note |
 | | `query_notes` | Filter notes by frontmatter metadata |
-| | `get_backlinks` | Notes whose `[[wikilinks]]` point at a note |
+| | `get_backlinks` | Notes whose `[[wikilinks]]` point at a note, source notes first, capped by `limit` (default 20) |
 | | `list_recent` | Recently modified notes |
 | | `list_tasks` | Checkbox tasks across the vault |
 | **Write** | `log_session` | Session note in `Claude/Sessions/` |
