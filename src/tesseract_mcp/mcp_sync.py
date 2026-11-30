@@ -1,4 +1,5 @@
-"""Curated MCP server bundle: manifest loading and additive sync into
+"""Curated MCP server bundle: manifest loading ({VAULT}/{STATE} placeholders)
+and additive sync into
 Claude Code's user-scope config (~/.claude.json).
 
 Additive only: existing mcpServers entries are NEVER modified or removed.
@@ -60,14 +61,18 @@ def load_manifest(path: Path) -> list[ServerSpec]:
 
 
 def _state_dir(vault: str) -> str:
-    """The cache directory tesseract would derive for this vault.
+    """The cache directory tesseract would use for this vault.
 
-    Mirrors indexer.state_dir()'s fallback rule on purpose rather than
-    importing it: mcp_sync must stay free of the indexer's heavy deps.
-    Pinning this into the server env means the cache no longer follows
-    $HOME, so a sandbox with a temporary HOME cannot silently build a
-    second, empty one.
+    Mirrors both rules of indexer.state_dir() on purpose rather than
+    importing it: mcp_sync must stay free of the indexer's heavy deps. A
+    non-empty TESSERACT_STATE_DIR in the environment running the sync wins;
+    otherwise the folder derived from the vault path. Pinning this into the
+    server env means the cache no longer follows $HOME, so a sandbox with a
+    temporary HOME cannot silently build a second, empty one.
     """
+    override = os.environ.get("TESSERACT_STATE_DIR")
+    if override:
+        return str(Path(override))
     digest = hashlib.sha256(str(Path(vault).resolve()).encode()).hexdigest()[:12]
     return str(Path.home() / ".tesseract-mcp" / digest)
 
@@ -242,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true",
                         help="report only; exit 1 if missing/drifted")
     parser.add_argument("--vault", default=os.environ.get("TESSERACT_VAULT_PATH"),
-                        help="vault path for {VAULT} (default: TESSERACT_VAULT_PATH env)")
+                        help="vault path for {VAULT}/{STATE} (default: TESSERACT_VAULT_PATH env)")
     parser.add_argument("--manifest", default=str(repo_root / "mcp-servers.json"))
     parser.add_argument("--config", default=str(Path.home() / ".claude.json"))
     args = parser.parse_args(argv)
