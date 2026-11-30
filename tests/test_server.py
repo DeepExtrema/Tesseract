@@ -247,6 +247,86 @@ def test_context_bundle_composes_search_and_graph(monkeypatch):
     assert isinstance(bundle["related_notes"], list)
 
 
+@pytest.fixture
+def shared_entity_graph(monkeypatch):
+    """Every note mentions Acme Corp, so every note is related to every other."""
+    from tesseract_mcp.extractor import Extraction
+
+    class FakeExtractor:
+        def extract(self, path, content):
+            return Extraction(
+                [{"name": "Acme Corp", "type": "organization", "aliases": [], "summary": "Co."}],
+                [],
+            )
+
+    monkeypatch.setattr(server, "_make_extractor", lambda: FakeExtractor())
+    server.index_brain()
+
+
+def test_context_bundle_hit_never_in_its_own_related_notes(shared_entity_graph):
+    bundle = server.context_bundle("ingestion pipeline")
+    hit_paths = {h["path"] for h in bundle["hits"]}
+    assert hit_paths
+    assert bundle["related_notes"]
+    assert not hit_paths & {r["path"] for r in bundle["related_notes"]}
+
+
+def test_context_bundle_related_limit_caps_related_notes(shared_entity_graph):
+    assert len(server.context_bundle("ingestion pipeline", limit=1)["related_notes"]) > 1
+    one = server.context_bundle("ingestion pipeline", limit=1, related_limit=1)
+    assert len(one["related_notes"]) == 1
+    zero = server.context_bundle("ingestion pipeline", limit=1, related_limit=0)
+    assert zero["related_notes"] == []
+
+
+def test_context_bundle_rejects_negative_related_limit():
+    with pytest.raises(VaultError, match="related_limit must be >= 0"):
+        server.context_bundle("ingestion pipeline", related_limit=-1)
+
+
+def test_context_bundle_rejects_hops_below_one():
+    with pytest.raises(VaultError, match="hops must be >= 1"):
+        server.context_bundle("ingestion pipeline", hops=0)
+
+
+def test_context_bundle_fills_related_limit_past_other_hits(
+    shared_entity_graph, monkeypatch
+):
+    from tesseract_mcp import cache, hybrid as hybrid_mod, indexer
+    from tesseract_mcp.search import Hit
+
+    for name in ("a", "b", "c"):
+        server.write_note(f"Claude/Inbox/{name}.md", f"note {name}\n")
+    server.index_brain()
+    vault = server.get_vault()
+    ranked = [r["path"] for r in cache.related_notes(
+        indexer.db_path(vault.root), vault, "Daily.md", hops=1, limit=100)]
+    assert len(ranked) >= 5
+    # every note ties, so ranking is by path: each hit heads the other's list
+    first, second = ranked[:2]
+    monkeypatch.setattr(
+        hybrid_mod, "hybrid_search",
+        lambda *args, **kwargs: [Hit(first, ""), Hit(second, "")])
+    bundle = server.context_bundle("anything", related_limit=3)
+    assert len(bundle["related_notes"]) == 3
+
+
+def test_write_note_outside_claude_refused_while_caretaker_lock_held(vault_dir):
+    from tesseract_mcp import indexer
+    from tesseract_mcp.locking import LockBusy, caretaker_lock
+
+    with caretaker_lock(indexer.state_dir(vault_dir)):
+        with pytest.raises(LockBusy):
+            server.write_note("Human Note.md", "hi\n", confirm_outside_claude=True)
+        assert not (vault_dir / "Human Note.md").exists()
+        with pytest.raises(VaultError, match="outside Claude/"):
+            server.write_note("Human Note.md", "hi\n")
+        server.write_note("Claude/Inbox/free.md", "hi\n")
+        assert (vault_dir / "Claude/Inbox/free.md").is_file()
+    server.write_note("Human Note.md", "hi\n", confirm_outside_claude=True)
+    assert (vault_dir / "Human Note.md").is_file()
+
+
 def test_context_bundle_without_graph_still_returns_hits():
     bundle = server.context_bundle("ingestion pipeline")
     assert bundle["hits"]

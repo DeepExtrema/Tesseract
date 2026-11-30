@@ -144,11 +144,20 @@ def search_brain(
 
 
 @mcp.tool()
-def context_bundle(query: str, hops: int = 2, limit: int = 10) -> dict:
+def context_bundle(
+    query: str, hops: int = 2, limit: int = 10,
+    related_limit: int = cache_mod.RELATED_LIMIT,
+) -> dict:
     """One-call GraphRAG context: hybrid-search hits for the query, the
     graph entities those hits mention, and notes connected to those entities
     within N hops — instead of chaining search_brain, find_entity, and
-    related_notes across separate calls."""
+    related_notes across separate calls. hops must be >= 1. A search hit
+    never repeats in related_notes, which holds at most related_limit
+    (default 20, >= 0) notes in total."""
+    if hops < 1:
+        raise VaultError(f"hops must be >= 1, got {hops}")
+    if related_limit < 0:
+        raise VaultError(f"related_limit must be >= 0, got {related_limit}")
     vault = get_vault()
     hits = hybrid.hybrid_search(
         vault, indexer.state_dir(vault.root), _get_embedder(), query, limit=limit,
@@ -161,16 +170,22 @@ def context_bundle(query: str, hops: int = 2, limit: int = 10) -> dict:
 
     entity_paths: set[str] = set()
     related: list[dict] = []
-    seen_related: set[str] = set()
+    # hit paths and related paths both carry .md; a hit is never its own context
+    seen_related: set[str] = {h.path for h in hits}
     for h in hits:
         entity_paths.update(cache_mod.note_entity_paths(db, h.path))
-        for r in cache_mod.related_notes(db, vault, h.path, hops=hops):
+        if len(related) >= related_limit:
+            continue
+        # a hit's list can hold every other hit; ask for that many more so
+        # dropping them still leaves related_limit notes when they exist
+        for r in cache_mod.related_notes(
+            db, vault, h.path, hops=hops, limit=related_limit + len(hits),
+        ):
             if r["path"] not in seen_related:
                 seen_related.add(r["path"])
                 related.append(r)
-    # per-hit lists arrive ranked; cap the merged expansion so a hub-heavy
-    # graph can't flood the bundle
-    related = related[:cache_mod.RELATED_LIMIT]
+                if len(related) >= related_limit:
+                    break
 
     entities = cache_mod.entities_at(db, sorted(entity_paths))
     return {"hits": result_hits, "entities": entities, "related_notes": related}
@@ -343,13 +358,24 @@ def write_note(
     """General write. Refuses paths outside Claude/ unless
     confirm_outside_claude=True — set it ONLY when the user explicitly
     asked for the write. Refuses to replace existing notes unless
-    overwrite=True."""
-    get_vault().write(
-        path,
-        content,
-        overwrite=overwrite,
-        confirm_outside_claude=confirm_outside_claude,
-    )
+    overwrite=True. A confirmed write outside Claude/ takes the caretaker
+    lock and is refused (LockBusy) while a sweep or other caretaker holds
+    it."""
+    vault = get_vault()
+
+    def write() -> None:
+        vault.write(
+            path,
+            content,
+            overwrite=overwrite,
+            confirm_outside_claude=confirm_outside_claude,
+        )
+
+    if confirm_outside_claude and not vault.in_claude(path):
+        with _caretaker():
+            write()
+    else:
+        write()
     return path
 
 
@@ -421,7 +447,7 @@ def onboard() -> dict:
         "get_backlinks(path, limit?) / list_recent(n)",
         "index_brain(force?) — extract entities into the semantic graph",
         "find_entity(query, type?, limit?) / related_notes(path, hops?) / graph_stats()",
-        "context_bundle(query, hops?, limit?) — one call: hybrid hits + entities + related notes",
+        "context_bundle(query, hops?, limit?, related_limit?) — one call: hybrid hits + entities + related notes",
         "recall_bundle(mode, project?, since?) — digest/resume raw material for the recall skills",
         "consolidate_graph(apply?) — merge duplicate entities (dry-run default)",
         "organize_vault(apply?) / undo_move(path) — neighbor-vote filing; dry-run default",
@@ -483,7 +509,7 @@ def related_notes(path: str, hops: int = 2, limit: int = 20) -> list[dict]:
     N hops, ranked by connection strength (closer + more shared entities
     first) and capped at `limit`. Each result includes the entity chain
     explaining the connection — the GraphRAG way to gather context beyond
-    text search."""
+    text search. hops must be >= 1."""
     return cache_mod.related_notes(
         _graph_db(), get_vault(), path, hops=hops, limit=limit
     )

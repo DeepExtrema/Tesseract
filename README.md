@@ -289,7 +289,7 @@ unless a call explicitly confirms otherwise.
 |---|---|---|
 | **Orient** | `onboard` | Call first: constitution, routing, cheat-sheet, graph status |
 | **Retrieve** | `search_brain` | Hybrid search with optional tag/folder filters |
-| | `context_bundle` | Search hits plus their graph entities and related notes in one call; the related list is capped at 20 |
+| | `context_bundle` | Search hits plus their graph entities and related notes in one call; the related list is capped at `related_limit` (default 20) and never repeats a hit |
 | | `recall_bundle` | Read-only raw material for `/digest` (`mode="digest"`) and `/resume` (`mode="resume"`) |
 | | `read_note` | Read any note |
 | | `query_notes` | Filter notes by frontmatter metadata |
@@ -471,7 +471,8 @@ instance and its own `TESSERACT_AGENT_NAME`; nothing needs a central coordinator
 - **Caretaker work stays serialized.** Indexing, organizing and consolidation still take
   the single caretaker lock, so autonomous agents cannot step on a sweep.
 - **The write contract still applies.** Agents write freely under `Claude/`; anything
-  else still needs `confirm_outside_claude=True`.
+  else still needs `confirm_outside_claude=True`. A `write_note` outside `Claude/` is
+  refused while a sweep or another caretaker holds the lock.
 
 ## Going deeper
 
