@@ -20,8 +20,8 @@ unless Taimoor blesses a connection.
    - Prefer results whose `via` chain passes through 2+ entities — one-hop
      neighbors are usually already known.
    - Drop results the seed note already links directly (check the seed's
-     own `[[wikilinks]]` via `read_note`, or `get_backlinks`) — those are
-     memory, not serendipity.
+     own `[[wikilinks]]` via `read_note`, or
+     `get_backlinks(path, limit=500)`) — those are memory, not serendipity.
 4. Present the top 3–5 in chat, each as one line:
    `[[note]] — via <the "via" chain>` plus one sentence on why it might
    matter right now.
