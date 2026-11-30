@@ -382,10 +382,12 @@ def query_notes(
 
 
 @mcp.tool()
-def get_backlinks(path: str) -> list[str]:
+def get_backlinks(path: str, limit: int = 20) -> list[str]:
     """List notes whose [[wikilinks]] point at the given note — use to see
-    how a topic connects before extending it."""
-    return graph.get_backlinks(get_vault(), path)
+    how a topic connects before extending it. Returns at most `limit` paths
+    (default 20): source notes first, then derived Claude/Graph/ notes, path
+    order inside each group."""
+    return graph.get_backlinks(get_vault(), path, limit=limit)
 
 
 @mcp.tool()
@@ -416,7 +418,7 @@ def onboard() -> dict:
         "capture(content) — quick thought to Claude/Inbox",
         "upsert_concept(name, content) — evergreen notes; search_brain first",
         "add_task(content, due?) / list_tasks(include_done?, folder?)",
-        "get_backlinks(path) / list_recent(n)",
+        "get_backlinks(path, limit?) / list_recent(n)",
         "index_brain(force?) — extract entities into the semantic graph",
         "find_entity(query, type?, limit?) / related_notes(path, hops?) / graph_stats()",
         "context_bundle(query, hops?, limit?) — one call: hybrid hits + entities + related notes",

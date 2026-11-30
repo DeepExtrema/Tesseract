@@ -34,6 +34,21 @@ def test_backlinks_found_case_insensitive(vault):
     assert set(got) == {"Claude/Inbox/ref.md", "Claude/Inbox/ref2.md"}
 
 
+def test_backlinks_ranked_source_first_and_limited(vault):
+    vault.write("Claude/Graph/Derived.md", "[[Hub]]\n")
+    vault.write("Claude/Inbox/Zeta.md", "[[Hub]]\n")
+    vault.write("Claude/Inbox/Alpha.md", "[[Hub]]\n")
+    vault.write("Claude/Concepts/Hub.md", "hub\n")
+    assert graph.get_backlinks(vault, "Claude/Concepts/Hub.md") == [
+        "Claude/Inbox/Alpha.md", "Claude/Inbox/Zeta.md", "Claude/Graph/Derived.md",
+    ]
+    assert graph.get_backlinks(vault, "Claude/Concepts/Hub.md", limit=2) == [
+        "Claude/Inbox/Alpha.md", "Claude/Inbox/Zeta.md",
+    ]
+    assert graph.get_backlinks(vault, "Claude/Concepts/Hub.md", limit=0) == []
+    assert graph.get_backlinks(vault, "Claude/Concepts/Hub.md", limit=-1) == []
+
+
 def test_backlinks_none(vault):
     assert graph.get_backlinks(vault, "Daily.md") == []
 

@@ -46,8 +46,10 @@ def query_notes(
     return results
 
 
-def get_backlinks(vault: Vault, path: str) -> list[str]:
-    """Paths of notes whose [[wikilinks]] point at the given note."""
+def get_backlinks(vault: Vault, path: str, limit: int = 20) -> list[str]:
+    """Paths of notes whose [[wikilinks]] point at the given note, capped at
+    `limit`. Source notes come first, then derived Claude/Graph/ notes; path
+    order inside each group."""
     target = vault.resolve(path)
     stem = target.stem.casefold()
     hits: list[str] = []
@@ -60,7 +62,8 @@ def get_backlinks(vault: Vault, path: str) -> list[str]:
             if link_stem == stem:
                 hits.append(rel)
                 break
-    return hits
+    hits.sort(key=lambda r: (r.startswith("Claude/Graph/"), r))
+    return hits[: max(0, limit)]
 
 
 def list_recent(vault: Vault, n: int = 10) -> list[dict]:
