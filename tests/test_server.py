@@ -327,6 +327,57 @@ def test_write_note_outside_claude_refused_while_caretaker_lock_held(vault_dir):
     assert (vault_dir / "Human Note.md").is_file()
 
 
+@pytest.fixture
+def many_entities(monkeypatch):
+    """Sentinel ESG mentions 35 entities of its own and one it shares with
+    Daily; "Zeta Shared" sorts last by path."""
+    from tesseract_mcp.extractor import Extraction
+
+    shared = {"name": "Zeta Shared", "type": "topic", "aliases": ["ZS"], "summary": "Both."}
+    own = [
+        {"name": f"Entity {i:02}", "type": "topic", "aliases": [], "summary": f"Own {i}."}
+        for i in range(35)
+    ]
+    relation = {"from": "Zeta Shared", "from_type": "topic", "rel": "includes",
+                "to": "Entity 00", "to_type": "topic", "evidence": ""}
+
+    class FakeExtractor:
+        def extract(self, path, content):
+            if "Sentinel" in path:
+                return Extraction(own + [shared], [relation])
+            if path == "Daily.md":
+                return Extraction([shared], [])
+            return Extraction()
+
+    monkeypatch.setattr(server, "_make_extractor", lambda: FakeExtractor())
+    server.index_brain()
+
+
+def test_context_bundle_entities_are_short_capped_and_most_shared_first(many_entities):
+    bundle = server.context_bundle("pipeline")
+    assert {"Projects/Sentinel ESG.md", "Daily.md"} <= {h["path"] for h in bundle["hits"]}
+    entities = bundle["entities"]
+    assert len(entities) == server.BUNDLE_ENTITIES == 30
+    assert entities[0] == {
+        "name": "Zeta Shared", "type": "topic",
+        "path": "Claude/Graph/Topics/Zeta Shared.md",
+        "summary": "Both.", "mention_count": 2,
+    }
+    # entities one hit mentions follow in path order
+    assert [e["name"] for e in entities[1:]] == [f"Entity {i:02}" for i in range(29)]
+
+
+def test_context_bundle_detail_returns_every_entity_in_full(many_entities):
+    brief = server.context_bundle("pipeline")
+    full = server.context_bundle("pipeline", detail=True)
+    assert full["hits"] == brief["hits"]
+    assert full["related_notes"] == brief["related_notes"]
+    names = [e["name"] for e in full["entities"]]
+    assert names == [f"Entity {i:02}" for i in range(35)] + ["Zeta Shared"]
+    assert full["entities"][-1]["aliases"] == ["ZS"]
+    assert full["entities"][-1]["relations"] == [{"rel": "includes", "to": "Entity 00"}]
+
+
 def test_context_bundle_without_graph_still_returns_hits():
     bundle = server.context_bundle("ingestion pipeline")
     assert bundle["hits"]
