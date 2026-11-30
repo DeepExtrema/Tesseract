@@ -46,6 +46,7 @@ the fixture or the golden set — never lower the floor to pass.
 | 2026-07-10 | 55ce90e | - | 0.875 | 0.9375 | 0.875 | 0.9375 | 0.889 |
 | 2026-07-11 | 1ba005b | - | 0.94 | 1.00 | 0.94 | 1.00 | 0.86 |
 | 2026-11-15 | e2f6ff7 | 0.82 | 1.00 | 1.00 | 1.00 | 1.00 | 0.87 |
+| 2026-11-30 | 486b0cc | 0.82 | 1.00 | 1.00 | 1.00 | 1.00 | 0.87 |
 
 2026-07-11 row: salvaged the `Quick capture dentist.md` fixture fix (a
 second line closes the para-dentist paraphrase miss; it now ranks 5th)
@@ -63,3 +64,8 @@ name counts three extra times, normalised scores added, entity notes
 weighted, an exact name first). success@1 is new in the report; its 95%
 interval over 17 questions is 0.59-0.94, so a difference of a question or
 two is noise. MRR interval 0.74-1.00.
+
+2026-11-30 row: the ranking as shipped in 0.2.0, with the file name
+counting once (`TITLE_WEIGHT = 1` in `corpus.py`) instead of three extra
+times. Every figure matches the row above, so the weight change moved no
+first result on these 17 questions.
