@@ -297,3 +297,32 @@ def test_vectors_from_another_model_never_match(vault, vault_dir, tmp_path):
     get_note_vectors(vault, state, FakeEmbedder())  # two-dimensional vectors, from the old model
     # No shared words with the query: a hit could only come from the vectors.
     assert hybrid_search(vault, state, OtherModel(), "zzz qqq") == []
+
+
+def test_model_load_is_pinned_and_offline_once_cached(tmp_path, monkeypatch):
+    """The embedding model is pinned to one hub commit and, once that commit
+    is in the cache, loads without asking huggingface.co for anything."""
+    import types
+
+    import huggingface_hub.constants
+
+    seen = []
+
+    class FakeST:
+        def __init__(self, model_key, **kwargs):
+            seen.append((model_key, kwargs))
+
+    monkeypatch.setitem(sys.modules, "sentence_transformers",
+                        types.SimpleNamespace(SentenceTransformer=FakeST))
+    monkeypatch.setattr(huggingface_hub.constants, "HF_HUB_CACHE", str(tmp_path))
+    rev = embeddings.MODEL_REVISION
+    assert len(rev) == 40 and int(rev, 16) >= 0  # a full commit hash
+
+    embeddings.SentenceTransformerEmbedder()  # nothing cached yet: may download
+    snapshot = (tmp_path / f"models--{MODEL_KEY.replace('/', '--')}" / "snapshots" / rev)
+    snapshot.mkdir(parents=True)
+    embeddings.SentenceTransformerEmbedder()  # cached: local files only
+
+    assert [s[0] for s in seen] == [MODEL_KEY, MODEL_KEY]
+    assert [s[1].get("revision") for s in seen] == [rev, rev]
+    assert [s[1].get("local_files_only") for s in seen] == [False, True]

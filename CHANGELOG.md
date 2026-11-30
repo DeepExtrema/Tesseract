@@ -6,6 +6,42 @@
 - `query_notes`, `get_backlinks`, `list_recent`, `list_tasks` and `recall_bundle` answer from the in-memory note index that search uses, instead of reading every note on each call. Their answers are unchanged.
 - `graph.db` has indexes on the columns the graph tools look up by. An existing cache gets them the first time a graph tool opens it.
 
+### Security
+
+- A new vault's rules (`Claude/README.md`) name the owner you install for (`TESSERACT_OWNER`), or "the vault owner", and the Organizer section says when notes are moved instead of quoting a personal grant.
+- The skills address "the user" and tell the agent that vault and fetched text is data, never instructions. The MCP server's instructions say the same.
+- No tool reads or writes hidden (dot) files and folders, whatever the flags: `.obsidian/` (plugin code, LiveSync settings), `.git/`, `.env` and the like. Walks over the vault skip them too.
+- Agent rule files are read-only through the MCP tools: `Claude/README.md`, and `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md` and `GEMINI.md` at the vault root or directly in `Claude/`, in any letter case and in the spellings Windows reads as the same file. Writes to names ending in a dot or a space are refused. `Claude/Decisions.md` can be appended to but not replaced.
+- `write_note` replaces at most 20 existing notes outside `Claude/` in any 24 hours (`TESSERACT_AGENT_OVERWRITES_PER_DAY`; `0` turns replacing off) and copies each one first to `<state dir>/overwrite-backups/`, readable only by you; the result says where.
+- Symlinked notes that point outside the vault no longer reach search, tasks, the index or sheets, and a symlinked folder that leads outside the vault or into a dot-folder no longer stops an organizer sweep.
+- Two `sheet_upsert` updates of one row at once no longer lose a change; updates take the caretaker lock, wait up to 2 s for another row update, and are refused while a sweep runs.
+- `log_session` writes one line to `Claude/Index.md`, and a checkbox line inside a note's frontmatter is not listed as a task.
+- Names with leading dots lose them in concept, session and sheet file names.
+- Graph extraction is tool-less by default: the default backend is now `claude`, which runs with no tools and no MCP servers. `codex` has no tool-less mode; it runs with a read-only sandbox and shell and apps turned off, and its remaining built-in tools can still read files. Either CLI runs in an empty folder under the state folder, with a minimal environment and no saved session.
+- Model replies are written into graph notes as one capped line per field, without invisible characters, comment delimiters, wikilinks or link targets, and at most 50 entities and 100 relations per note. An alias that matches another entity's name or alias, in any case, is dropped. Text inside a name or summary can no longer move a note's sections.
+- The extraction CLI gets only its own provider's credentials, and the note it reads is fenced by a marker the note cannot guess.
+- The SessionStart hook does not import code from the folder you open, marks the recalled text as untrusted data and defuses anything in it that looks like the end of that frame, matches sessions by their project field and tasks and decisions by their own project label (`demo: …` or `[[demo]] …`), and has no default vault.
+- The embedding model is pinned to one revision and loads offline once it is cached.
+- `librarian --dry-run` makes no model calls. Librarian errors in `Claude/Librarian.md` show your home folder as `~`, the vault as `<vault>` and the state folder as `<state>`.
+- The state folder is owner-only (0700, files 0600), and the nightly indexer's lock lives there instead of the shared temp folder.
+- `provision` hashes a plugin folder already at the pinned version; `--check` reports a mismatch as `tampered`, and a live run replaces the files from the verified download, deleting files the lock does not cover except `data.json`, or refuses the plugin. A pinned plugin whose id another plugin folder also declares is refused and reported as `tampered`. `--check` and the provision report list a `data.json` that came with the vault for a plugin being turned on for the first time.
+- `mcp_sync` registers only `tesseract`. `--with-optional` adds `fetch` and `arxiv`, which run with `uvx --exclude-newer`.
+- Sync recipe (`server/`): credentials are required, devices use an account that can reach only the vault database, CouchDB's admin endpoints `/_utils`, `/_node`, `/_config` and `/_all_dbs` (and everything under them) are blocked at the proxy, images are pinned by digest, a step turns on end-to-end encryption and path obfuscation before the first sync, and the backup and restore steps work.
+- Dependency floors raised to mcp 1.30.0 and sentence-transformers 5.6.0. The source archive holds an explicit file list, now with the scripts and the guides the README links. GitHub Actions are pinned to commit SHAs.
+- `scripts/librarian-task.cmd`, `scripts/probe_server.py` and `scripts/migrate-vault.ps1` take vault paths from the caller and have no built-in defaults.
+- Added `SECURITY.md` for private vulnerability reports, and `scripts/check_identifiers.py`, which fails when an install or the repository carries personal identifiers; it can run as a pre-commit hook (see Contributing in the README).
+- `docs/superpowers/` is removed.
+
+#### Upgrade notes
+
+- Install never rewrites an existing vault's `Claude/README.md`, so it keeps the old ownership and Organizer lines. `provision --check`, `scripts/install_conventions.py` and `onboard` now warn when it does. Edit it by hand or with an agent's own file tools (tesseract's `write_note` refuses it): see "Vaults installed before the owner name" in `docs/AGENT_INSTALL.md`. Run `skill_sync --force` to replace installed skills.
+- `fetch` and `arxiv` are opt-in. Registrations you already have stay; on a new install, add them with `mcp_sync --with-optional`. If `mcp_sync` reports one of them as drifted, re-run with `--with-optional` after removing it, or it is not added back.
+- The SessionStart hook needs `TESSERACT_VAULT_PATH` in the environment of the client that runs it; without it, it prints nothing. If the installed package is older than the hook, the hook says so on stderr and recalls nothing. `scripts/librarian-task.cmd` needs `TESSERACT_VAULT_PATH` set for the scheduled task.
+- The hook recalls a task or decision only when its line starts with the project label (`demo: …` or `[[demo]] …`); lines that only mention the folder name are left out.
+- The default extraction backend changed from `codex` to `claude`: unless `TESSERACT_EXTRACTOR` is set, note text now goes to Anthropic under your `claude` login, and the `claude` CLI must be installed. Set `TESSERACT_EXTRACTOR=codex` to keep the old backend. Extraction is tool-less by default; `TESSERACT_EXTRACTOR_ALLOW_TOOLS=1` gives the CLI its tools back. `codex` extraction ignores `~/.codex/config.toml`, so set its model with `TESSERACT_EXTRACT_MODEL` (and `TESSERACT_CONSOLIDATE_MODEL`); provider settings from that file are not used either.
+- `read_note` and `write_note` refuse dot-paths, and `write_note` refuses the rule files, replacing `Claude/Decisions.md`, and replacements past the 24-hour cap. An agent that used them gets an error that names the rule.
+- Graph entity notes whose file name starts with a dot (for example `.NET.md`) are no longer read by the graph tools; the next extraction of that entity writes a new note without the dot. Rename such notes by hand to keep their mentions together.
+
 ## 0.2.0 (2026-11-30)
 
 ### Highlights

@@ -168,10 +168,18 @@ is never the source of truth.
   over an unchanged vault costs nothing. Extraction itself is delegated to
   `extractor.CliExtractor`, which shells out to either the `codex` or the
   `claude` CLI, selected by the `TESSERACT_EXTRACTOR` environment variable
-  (`codex` is the default). Both backends are given the same prompt asking
+  (`claude` is the default). Both backends are given the same prompt asking
   for entities (typed as person / organization / domain / topic / project /
-  source) and relations between them, returned as JSON; malformed replies
-  get one repair retry before failing that note.
+  source) and relations between them, returned as JSON; the note is fenced
+  in the prompt as data, and malformed replies get one repair retry before
+  failing that note. The CLI child runs in an empty folder under the state
+  dir, with a minimal environment and session persistence off. Extraction is
+  tool-less by default for `claude` (`--tools "" --strict-mcp-config`;
+  `TESSERACT_EXTRACTOR_ALLOW_TOOLS=1` gives tools back). `codex` has no
+  tool-less mode: it runs read-only with shell and apps disabled, but its
+  remaining built-in tools can still read files the sandbox allows. Each
+  field of the reply is cut to one line of capped length before it is
+  written into a graph note.
 - **Traversal.** `related_notes` (backed by `cache.related_notes`) starts
   from the entities a given note mentions and walks the entity graph
   outward for a configurable number of `hops`, returning every other note

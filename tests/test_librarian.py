@@ -112,7 +112,7 @@ def test_status_counts_stale_proposals_before_any_local_sweep(vault):
     from tesseract_mcp import organizer
 
     block = organizer.render_proposal_block([{
-        "state": "needs-resolution", "path": "Loose.md", "suggested": "02 - Space",
+        "state": "needs-resolution", "path": "Loose.md", "suggested": "02 - Astronomy",
         "share": "0.9", "reason": "test", "proposed": "2026-01-01",
         "stale_since": "2026-02-01"}])
     vault.write(organizer.ORGANIZER_NOTE, organizer._NOTE_SEED + "\n" + block + "\n")
@@ -224,7 +224,7 @@ def test_orphaned_entities_detects_missing_note(vault, vault_dir):
 
 def test_orphaned_entities_clean_when_note_exists(vault, vault_dir):
     _entity_note(vault_dir, "Organizations", "Acme", "organization",
-                 mentions=["Projects/Sentinel ESG"])
+                 mentions=["Projects/Harbor Ledger"])
     cache.rebuild(vault, indexer.db_path(vault.root))
     assert librarian.check_orphaned_entities(vault) == []
 
@@ -452,9 +452,41 @@ def test_dry_run_from_cold_caches_writes_nothing(vault, vault_dir):
     result = librarian.run_sweep(vault, extractor=FakeExtractor(),
                                  consolidator=fake, embedder=FakeEmbedder(),
                                  apply=False, now=NOW)
-    assert result["steps"]["consolidate"]["ran"]  # it really did the work
+    assert result["steps"]["consolidate"]["clusters"] == 1  # it really did the work
     assert _files(vault_dir) == vault_before
     assert _files(state_dir) == state_before
+
+
+def test_dry_run_sends_nothing_to_the_model(vault, vault_dir):
+    _entity_note(vault_dir, "Organizations", "Acme", "organization")
+    _entity_note(vault_dir, "Organizations", "Acme Corp", "organization")
+    fake = FakeConsolidator()
+    result = librarian.run_sweep(vault, extractor=FakeExtractor(),
+                                 consolidator=fake, embedder=FakeEmbedder(),
+                                 apply=False, now=NOW)
+    assert fake.calls == 0
+    step = result["steps"]["consolidate"]
+    assert step["ran"] is False and step["clusters"] == 1
+    assert "- consolidate: skipped (dry-run, 1 candidate clusters" in librarian.format_report(
+        result, NOW)
+
+
+def test_report_errors_show_home_as_tilde(vault, monkeypatch):
+    from pathlib import Path
+
+    home = Path.home()
+
+    def boom(v, emb, apply, **k):
+        raise FileNotFoundError(2, "No such file or directory", str(home / "private" / "x.db"))
+
+    monkeypatch.setattr(librarian.organizer_mod, "run_sweep", boom)
+    librarian.run_sweep(vault, extractor=FakeExtractor(),
+                        consolidator=FakeConsolidator(),
+                        embedder=FakeEmbedder(), now=NOW)
+    report = vault.read(librarian.LIBRARIAN_NOTE)
+    assert str(home) not in report
+    assert "organize: FileNotFoundError: [Errno 2] No such file or directory: " in report
+    assert "'~" in report and "x.db'" in report
 
 
 def test_consecutive_apply_sweeps_keep_zero_pending(vault):
@@ -953,3 +985,16 @@ def test_format_report_flags_stale_proposals():
                                "stale_proposals": 0, "sweep_errors": {}})
     assert "stale_proposals 1 ⚠" in librarian.format_report(flagged, NOW)
     assert "stale_proposals 0 ✓" in librarian.format_report(clean, NOW)
+
+
+def test_error_text_shortens_whole_paths_only(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    home = tmp_path / "home" / "qd"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    vault_root = tmp_path / "srv" / "notes"
+    state = tmp_path / "state"
+    monkeypatch.setenv("TESSERACT_STATE_DIR", str(state))
+    err = OSError(f"{home}/a.md and {home}X/b and {vault_root}/c.md and {state}/graph.db")
+    text = librarian._error_text(err, vault_root)
+    assert text == f"OSError: ~/a.md and {home}X/b and <vault>/c.md and <state>/graph.db"

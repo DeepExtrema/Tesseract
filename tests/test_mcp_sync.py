@@ -328,3 +328,85 @@ def test_cli_check_against_fixture(tmp_path, monkeypatch, capsys):
     code = mcp_sync.main(["--check", "--manifest", str(manifest), "--config", str(config)])
     assert code == 1
     assert "MISSING : fetch" in capsys.readouterr().out
+
+
+def _required_and_optional(tmp_path):
+    return _write_manifest(tmp_path, [
+        {"name": "core", "transport": "stdio", "command": "core-bin",
+         "args": [], "env": {}, "why": "required"},
+        {"name": "fetch", "transport": "stdio", "command": "uvx",
+         "args": ["mcp-server-fetch@2026.6.4"], "env": {}, "optional": True,
+         "why": "opt-in: can send data out"},
+    ])
+
+
+def _recording_runner(calls):
+    def runner(argv, **kw):
+        calls.append(argv)
+        class R: returncode = 0
+        return R()
+    return runner
+
+
+def test_check_lists_only_required_servers_as_missing(tmp_path, capsys):
+    manifest = _required_and_optional(tmp_path)
+    config = tmp_path / "claude.json"
+    config.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
+    assert run_sync(manifest, config, tmp_path, None, check_only=True) == 1
+    out = capsys.readouterr().out
+    assert "MISSING : core" in out
+    assert "MISSING : fetch" not in out
+    assert "optional: fetch" in out
+    config.write_text(json.dumps({"mcpServers": {"core": {
+        "type": "stdio", "command": "core-bin", "args": [], "env": {}}}}),
+        encoding="utf-8")
+    assert run_sync(manifest, config, tmp_path, None, check_only=True) == 0
+
+
+def test_run_sync_registers_optional_servers_only_with_the_flag(tmp_path):
+    manifest = _required_and_optional(tmp_path)
+    config = tmp_path / "claude.json"
+    config.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
+    calls = []
+    run_sync(manifest, config, tmp_path, None, check_only=False,
+             runner=_recording_runner(calls), which=lambda n: n)
+    assert [c[5] for c in calls] == ["core"]
+    calls.clear()
+    run_sync(manifest, config, tmp_path, None, check_only=False,
+             runner=_recording_runner(calls), which=lambda n: n,
+             include_optional=True)
+    assert [c[5] for c in calls] == ["core", "fetch"]
+
+
+def test_registered_optional_server_is_checked_not_extra(tmp_path, capsys):
+    manifest = _required_and_optional(tmp_path)
+    config = tmp_path / "claude.json"
+    config.write_text(json.dumps({"mcpServers": {"fetch": {
+        "type": "stdio", "command": "uvx", "args": ["old@1"], "env": {}}}}),
+        encoding="utf-8")
+    run_sync(manifest, config, tmp_path, None, check_only=True)
+    out = capsys.readouterr().out
+    assert "DRIFTED : fetch" in out
+    assert "extra   : fetch" not in out
+    # following the advice without the flag would drop fetch for good
+    assert "remove --scope user fetch && re-run this sync with --with-optional" in out
+
+
+def test_cli_with_optional_flag_reports_optional_as_missing(tmp_path, capsys):
+    from tesseract_mcp import mcp_sync
+    manifest = _required_and_optional(tmp_path)
+    config = tmp_path / "claude.json"
+    config.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
+    mcp_sync.main(["--check", "--with-optional", "--manifest", str(manifest),
+                   "--config", str(config)])
+    assert "MISSING : fetch" in capsys.readouterr().out
+
+
+def test_shipped_manifest_makes_network_servers_opt_in_and_frozen():
+    manifest = Path(__file__).resolve().parent.parent / "mcp-servers.json"
+    specs = {s.name: s for s in load_manifest(manifest)}
+    assert not specs["tesseract"].optional
+    for name in ("fetch", "arxiv"):
+        assert specs[name].optional
+        assert "untrusted" in specs[name].why
+        assert "--exclude-newer" in specs[name].args

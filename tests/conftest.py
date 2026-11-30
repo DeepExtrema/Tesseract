@@ -35,9 +35,9 @@ def vault_dir(tmp_path):
     (tmp_path / ".obsidian" / "app.json").write_text("{}", encoding="utf-8")
 
     (tmp_path / "Projects").mkdir()
-    (tmp_path / "Projects" / "Sentinel ESG.md").write_text(
-        "---\ntags: [project, esg]\n---\n\n# Sentinel ESG\n\n"
-        "ESG incident ingestion pipeline with CouchDB-free architecture.\n",
+    (tmp_path / "Projects" / "Harbor Ledger.md").write_text(
+        "---\ntags: [project, ops]\n---\n\n# Harbor Ledger\n\n"
+        "Ops incident ingestion pipeline with CouchDB-free architecture.\n",
         encoding="utf-8",
     )
     (tmp_path / "Daily.md").write_text(

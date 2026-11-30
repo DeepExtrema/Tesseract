@@ -28,7 +28,7 @@ import numpy as np
 
 from . import bm25
 from .frontmatter import frontmatter_tags, meta_is_superseded, parse_frontmatter
-from .vault import Vault
+from .vault import Vault, note_inside
 
 RACY_NS = 2_000_000_000
 
@@ -188,11 +188,14 @@ def _build_note(
 _FOLDS_CASE = os.path.normcase("A") != "A"
 
 
-def _scan(directory: str, prefix: str, found: list) -> None:
+def _scan(root: Path, directory: str, prefix: str, found: list) -> None:
     """Append (rel, path, stat) for every markdown note below ``directory``.
 
     Dot-entries are never content (see ``search.is_skipped``) and symlinked
-    folders are not descended into, as ``Path.rglob`` does not either.
+    folders are not descended into, as ``Path.rglob`` does not either. A
+    symlinked note counts only when its target is a visible note inside the
+    vault ``root``: one pointing outside would leak that file into search,
+    tasks and the indexer while ``Vault.read`` refuses it.
     """
     try:
         scan = os.scandir(directory)
@@ -204,8 +207,10 @@ def _scan(directory: str, prefix: str, found: list) -> None:
             if name[0] == ".":
                 continue
             if entry.is_dir(follow_symlinks=False):
-                _scan(entry.path, f"{prefix}{name}/", found)
+                _scan(root, entry.path, f"{prefix}{name}/", found)
             elif (name.lower() if _FOLDS_CASE else name).endswith(".md") and entry.is_file():
+                if entry.is_symlink() and not note_inside(root, entry.path):
+                    continue
                 try:
                     st = entry.stat()
                 except FileNotFoundError:
@@ -227,7 +232,7 @@ class NoteIndex:
             seen: dict[str, Note] = {}
             changed = self._snapshot is None
             found: list = []
-            _scan(str(self.root), "", found)
+            _scan(self.root, str(self.root), "", found)
             for rel, path, st in found:
                 prev = self._notes.get(rel)
                 if prev is not None and not prev.racy and prev.stamp == file_stamp(st):

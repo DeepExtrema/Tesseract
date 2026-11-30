@@ -351,21 +351,21 @@ def test_retirement_removes_an_entity_from_search_but_keeps_it_revivable(vault):
     # The point of retiring rather than deleting: the entity leaves the search
     # corpus, and its aliases survive on disk so extraction can revive it.
     store = GraphStore(vault)
-    store.upsert_entity({"name": "Goddard Space Flight Center",
-                         "type": "organization", "aliases": ["GSFC"],
-                         "summary": "NASA centre in Greenbelt."})
-    rel = "Claude/Graph/Organizations/Goddard Space Flight Center.md"
+    store.upsert_entity({"name": "Example Research Center",
+                         "type": "organization", "aliases": ["ERC"],
+                         "summary": "A research centre."})
+    rel = "Claude/Graph/Organizations/Example Research Center.md"
     assert rel in _candidates(vault)
 
     assert cleanup.apply_retirements(vault, now=NOW)["retired"] == [rel[:-3]]
 
     assert rel not in _candidates(vault)
-    # alias still on disk, and the indexer still routes "GSFC" to this note
-    assert parse_frontmatter(vault.read(rel))["aliases"] == ["GSFC"]
-    assert store.find_entity_note("organization", "GSFC") == rel
+    # alias still on disk, and the indexer still routes "ERC" to this note
+    assert parse_frontmatter(vault.read(rel))["aliases"] == ["ERC"]
+    assert store.find_entity_note("organization", "ERC") == rel
 
     revived, created = store.upsert_entity_ex(
-        {"name": "Goddard Space Flight Center", "type": "organization",
+        {"name": "Example Research Center", "type": "organization",
          "aliases": [], "summary": "Back."})
     assert (revived, created) == (rel, True)
     assert "retired" not in parse_frontmatter(vault.read(rel))

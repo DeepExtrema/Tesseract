@@ -43,7 +43,7 @@ def test_scan_skips_unknown_dot_directories(vault):
     one of three allow-listed names."""
     backup = vault.root / ".backup-2026-07"
     backup.mkdir()
-    (backup / "Sentinel ESG.md").write_text("x", encoding="utf-8")
+    (backup / "Harbor Ledger.md").write_text("x", encoding="utf-8")
     scanned = indexer.scan_notes(vault)
     assert "Daily.md" in scanned
     assert not any(p.startswith(".backup-2026-07/") for p in scanned)
@@ -361,3 +361,44 @@ def test_save_manifest_failed_replace_keeps_previous(vault, monkeypatch):
             indexer.save_manifest({"hashes": {"z.md": "h"}, "failures": {}}, vault.root)
     assert indexer.load_manifest(vault.root) == old
     assert _manifest_dir_files(vault) == ["manifest.json"]
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="POSIX modes")
+def test_state_is_owner_only_and_vault_notes_keep_their_mode(vault, vault_dir, tmp_path,
+                                                             monkeypatch):
+    import os
+    import stat
+
+    from tesseract_mcp import librarian
+
+    state = tmp_path / "fresh" / "state"
+    monkeypatch.setenv("TESSERACT_STATE_DIR", str(state))
+    old_umask = os.umask(0o022)
+    try:
+        fx = FakeExtractor({"Daily.md": Extraction(entities=[ACME])})
+        indexer.run(vault, fx, precompute_embeddings=False)
+        librarian.save_state(vault, librarian.load_state(vault))
+    finally:
+        os.umask(old_umask)
+
+    def mode(p):
+        return stat.S_IMODE(p.stat().st_mode)
+
+    assert mode(state) == 0o700
+    files = sorted(p for p in state.iterdir() if p.is_file())
+    assert {p.name for p in files} >= {"manifest.json", "graph.db", "librarian_state.json"}
+    assert {p.name: mode(p) for p in files} == {p.name: 0o600 for p in files}
+    note = vault_dir / "Claude" / "Graph" / "Organizations" / "Acme Corp.md"
+    assert mode(note) == 0o644  # vault notes are not state
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="POSIX modes")
+def test_existing_open_state_dir_is_tightened(tmp_path, monkeypatch):
+    import stat
+
+    state = tmp_path / "old-state"
+    state.mkdir(mode=0o755)
+    state.chmod(0o755)
+    monkeypatch.setenv("TESSERACT_STATE_DIR", str(state))
+    indexer.state_dir()
+    assert stat.S_IMODE(state.stat().st_mode) == 0o700

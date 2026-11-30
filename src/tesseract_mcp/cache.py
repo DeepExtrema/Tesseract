@@ -18,7 +18,7 @@ from .graphstore import (
     RELATIONS_HEADER,
     section,
 )
-from .search import as_str_list, parse_frontmatter
+from .search import as_str_list, iter_note_files, parse_frontmatter
 from .vault import Vault
 
 SCHEMA = """
@@ -45,11 +45,14 @@ def rebuild(vault: Vault, db_path: Path) -> None:
     tmp = db_path.with_suffix(".tmp")
     if tmp.exists():
         tmp.unlink()
+    # the cache holds entity summaries, evidence quotes and note paths: create
+    # it owner-only (0600 on POSIX); os.replace keeps the mode
+    os.close(os.open(tmp, os.O_WRONLY | os.O_CREAT, 0o600))
     con = sqlite3.connect(tmp)
     con.executescript(SCHEMA)
     graph_dir = vault.resolve(GRAPH_ROOT)
     if graph_dir.is_dir():
-        for p in sorted(graph_dir.rglob("*.md")):
+        for p, _rel in iter_note_files(vault, GRAPH_ROOT):
             text = p.read_text(encoding="utf-8", errors="ignore")
             meta = parse_frontmatter(text)
             if meta.get("merged_into") or meta.get("retired"):

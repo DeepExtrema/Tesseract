@@ -2,7 +2,7 @@
 
 Thin orchestrator — index, organize, cache, throttled dry-run consolidation,
 health checks, report. Owns no indexing/organizing logic of its own; see
-docs/superpowers/specs/2026-07-09-librarian-design.md.
+the Librarian section of docs/ARCHITECTURE.md.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 from contextlib import nullcontext
@@ -58,6 +59,7 @@ def save_state(vault: Vault, state: dict) -> None:
     target = state_path(vault)
     tmp = target.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    indexer.private_file(tmp)
     os.replace(tmp, target)
 
 
@@ -246,9 +248,15 @@ def _consolidate_step(
             state["consolidation"] = con
         return {"ran": False, "reason": "nothing to check", "proposed": [],
                 "skipped_batches": 0}
+    clusters = blocking.candidate_clusters(slice_, entities, vectors)
+    if not apply:
+        # a preview sends nothing to the model: entity names are personal data
+        return {"ran": False, "proposed": [], "skipped_batches": 0,
+                "clusters": len(clusters),
+                "reason": f"dry-run, {len(clusters)} candidate clusters "
+                          "not sent to the model"}
     if consolidator is None:
         consolidator = extractor_mod.consolidation_extractor()
-    clusters = blocking.candidate_clusters(slice_, entities, vectors)
     batches = blocking.batch_clusters(clusters)
     proposed, skipped = consolidate_mod.adjudicate_batches(
         consolidator, batches, entities)
@@ -340,12 +348,41 @@ def _cleanup_step(vault: Vault, state: dict, now: datetime, apply: bool,
             "pending_retirements": len(pending)}
 
 
-def _step(result: dict, name: str, fn) -> None:
+# A path ends where a separator, quote, space or punctuation follows it, so a
+# home folder is never cut out of a longer folder name that starts with it.
+_PATH_END = r"(?=[\\/'\"\s:;,)\]]|$)"
+
+
+def _error_text(e: Exception, vault_root: Path | None = None) -> str:
+    """Exception type and message for the synced report, with the vault
+    root shown as <vault>, the state dir as <state> and the home folder as
+    ~, so neither the OS user name nor the folder layout leaves this
+    machine. Each is replaced only as whole path components, and without
+    regard to case on Windows. OSError messages quote paths with repr,
+    which doubles Windows backslashes."""
+    message = str(e)
+    subs = [(str(Path.home()), "~")]
+    if vault_root is not None:
+        subs.append((str(vault_root), "<vault>"))
+        try:
+            subs.append((str(indexer.state_dir(vault_root, create=False)), "<state>"))
+        except Exception:  # noqa: BLE001 — no state dir is nothing to hide
+            pass
+    flags = re.IGNORECASE if os.name == "nt" else 0
+    forms = {(form, label) for path, label in subs
+             for form in (path, path.replace("\\", "\\\\"), Path(path).as_posix())}
+    for form, label in sorted(forms, key=lambda f: len(f[0]), reverse=True):
+        message = re.sub(re.escape(form) + _PATH_END, lambda _m: label, message,
+                         flags=flags)
+    return f"{type(e).__name__}: {message}"
+
+
+def _step(vault: Vault, result: dict, name: str, fn) -> None:
     try:
         result["steps"][name] = fn()
     except Exception as e:  # noqa: BLE001 — one step must not kill the sweep
         result["steps"][name] = None
-        result["errors"][name] = f"{type(e).__name__}: {e}"
+        result["errors"][name] = _error_text(e, vault.root)
 
 
 def _summarize_steps(steps: dict) -> dict:
@@ -547,13 +584,13 @@ def run_sweep(
     if apply:
         if extractor is None:
             extractor = extractor_mod.extraction_extractor()
-        _step(result, "index", lambda: _drain_index(vault, extractor))
+        _step(vault, result, "index", lambda: _drain_index(vault, extractor))
     else:
-        _step(result, "index", lambda: _index_preview(vault))
+        _step(vault, result, "index", lambda: _index_preview(vault))
 
     if embedder is None:
         embedder = embeddings_mod.SentenceTransformerEmbedder()
-    _step(result, "organize",
+    _step(vault, result, "organize",
           lambda: organizer_mod.run_sweep(vault, embedder, apply=apply,
                                           max_moves=max_moves))
 
@@ -565,13 +602,13 @@ def run_sweep(
                 "held_back": held, "limit": move_limit,
                 "max_moves": max_moves, "flag": _LIMIT_FLAGS[move_limit]}
 
-    _step(result, "cache", lambda: _ensure_cache(vault, result))
+    _step(vault, result, "cache", lambda: _ensure_cache(vault, result))
 
-    _step(result, "cleanup",
+    _step(vault, result, "cleanup",
           lambda: _cleanup_step(vault, state, now, apply,
                                 auto_repair=auto_cleanup))
 
-    _step(result, "consolidate",
+    _step(vault, result, "consolidate",
           lambda: _consolidate_step(vault, state, consolidator, now, apply, embedder))
 
     result["health"] = run_health(

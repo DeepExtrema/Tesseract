@@ -1,24 +1,29 @@
+# Images are pinned by digest (multi-arch index, resolved 2026-11-30) so a
+# moved tag cannot change what runs. To update: resolve the tag's current
+# digest, review the release, replace the digest below.
 services:
   couchdb:
-    image: couchdb:3
+    image: couchdb@sha256:0ba6b4b8dd823232185fa2c7de04634b925be62f97c9b7cbece7dd9119470e17 # couchdb:3
     restart: always
     environment:
-      - COUCHDB_USER=${COUCHDB_USER}
-      - COUCHDB_PASSWORD=${COUCHDB_PASSWORD}
+      - COUCHDB_USER=${COUCHDB_USER:?set COUCHDB_USER in server/.env}
+      - COUCHDB_PASSWORD=${COUCHDB_PASSWORD:?set COUCHDB_PASSWORD in server/.env to a long random value}
     volumes:
       - couchdb-data:/opt/couchdb/data
       - ./couchdb-config/local.ini:/opt/couchdb/etc/local.d/livesync.ini
-    expose:
-      - "5984"
+    # Loopback only: admin calls from the VM itself (DEPLOY.md). Devices
+    # reach CouchDB through Caddy.
+    ports:
+      - "127.0.0.1:5984:5984"
 
   caddy:
-    image: caddy:2
+    image: caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b # caddy:2
     restart: always
     ports:
       - "80:80"
       - "443:443"
     environment:
-      - DOMAIN=${DOMAIN}
+      - DOMAIN=${DOMAIN:?set DOMAIN in server/.env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -27,11 +32,11 @@ services:
       - couchdb
 
   duckdns:
-    image: lscr.io/linuxserver/duckdns:latest
+    image: lscr.io/linuxserver/duckdns@sha256:b692b1584655661c952dafad7fb594a1e9422e48c5dfe1b3400bb5b293bdb9ab # lscr.io/linuxserver/duckdns:latest
     restart: always
     environment:
-      - SUBDOMAINS=${DUCKDNS_SUBDOMAIN}
-      - TOKEN=${DUCKDNS_TOKEN}
+      - SUBDOMAINS=${DUCKDNS_SUBDOMAIN:?set DUCKDNS_SUBDOMAIN in server/.env}
+      - TOKEN=${DUCKDNS_TOKEN:?set DUCKDNS_TOKEN in server/.env}
       - TZ=Etc/UTC
 
 volumes:

@@ -16,11 +16,12 @@ Exit 1 from a `--check` means work is pending, not failure; exit 2 means the com
 
 ## 1. Ask first
 
-- ASK the absolute vault path. Take it only from the user, never from `TESSERACT_VAULT_PATH`, the hook default, or a path written in `AGENTS.md`.
+- ASK the absolute vault path. Take it only from the user, never from `TESSERACT_VAULT_PATH` or a path written in `AGENTS.md`.
 - ASK which clients will use it (Claude Code, Claude Desktop, Codex, other).
 - ASK whether the vault is already synced another way (skip LiveSync if so).
+- ASK the owner name the vault's rules should use (it goes into `Claude/README.md` and the vault-root `AGENTS.md` and `CLAUDE.md`). If the user gives none, the files say "the vault owner".
 
-Done when you hold a vault path the user typed and a client list.
+Done when you hold a vault path the user typed, a client list, and an owner name or a "none".
 
 ## 2. Preflight (read-only)
 
@@ -32,15 +33,26 @@ Python 3.11+, the vault folder exists, `claude` or `codex` on `PATH`, `uvx` if t
 
 ## 4. Vault provisioning (vault write)
 
-1. `<py> -m tesseract_mcp.provision <vault> --check`; show the report. It lists plugin versions only.
-2. Before asking, tell the user what a live run also writes: it installs the 14 pinned plugins into `.obsidian/plugins` and overwrites any installed plugin whose version differs from the pin (this can be a downgrade), adds their ids to `.obsidian/community-plugins.json` (existing entries stay), writes each plugin's `data.json` and `.smart-env/smart_env.json` only where none exists, and adds the `Claude/` tree and vault-root `AGENTS.md` and `CLAUDE.md` where missing.
-3. ASK. After a yes, run it without `--check`.
+Pass the owner name as `TESSERACT_OWNER` on the command that writes the vault: `TESSERACT_OWNER="<name>" <py> -m tesseract_mcp.provision <vault>` (PowerShell: `$env:TESSERACT_OWNER="<name>"` first, in the same shell). Leave it unset if the user gave no name.
 
-If the user declines plugins: describe what `scripts/install_conventions.py` creates, ASK, then `<py> scripts/install_conventions.py <vault>`. It has no `--check`; it creates whichever of `Claude/{Inbox,Sessions,Concepts,Answers,Digests}`, `Claude/{README,Index,Decisions}.md`, and vault-root `CLAUDE.md` and `AGENTS.md` are missing (see `tesseract_mcp.conventions.install`) and prints a `Created:` line.
+1. `<py> -m tesseract_mcp.provision <vault> --check`; show the report. It lists each pinned plugin's version and status: `ok`, `missing`, `drift` (another version is installed), or `tampered` (the files claim the pinned version but do not match the lock; a live run replaces them from the verified download or refuses the plugin).
+2. Before asking, tell the user what a live run also writes: it installs the 14 pinned plugins into `.obsidian/plugins` and overwrites any installed plugin whose version differs from the pin (this can be a downgrade), adds their ids to `.obsidian/community-plugins.json` (existing entries stay), writes each plugin's `data.json` and `.smart-env/smart_env.json` only where none exists, and adds the `Claude/` tree and vault-root `AGENTS.md` and `CLAUDE.md` where missing.
+3. ASK. After a yes, run it without `--check`, with `TESSERACT_OWNER` set as above.
+
+If the user declines plugins: describe what `scripts/install_conventions.py` creates, ASK, then `TESSERACT_OWNER="<name>" <py> scripts/install_conventions.py <vault>`. It has no `--check`; it creates whichever of `Claude/{Inbox,Sessions,Concepts,Answers,Digests}`, `Claude/{README,Index,Decisions}.md`, and vault-root `CLAUDE.md` and `AGENTS.md` are missing (see `tesseract_mcp.conventions.install`) and prints a `Created:` line.
+
+### Vaults installed before the owner name
+
+Install never overwrites, so a vault installed from an earlier release keeps its old `Claude/README.md`. `provision --check`, `scripts/install_conventions.py` and the `onboard` tool (its `constitution_warning` field) say so when the file still has the old Organizer sentence. Tell the user to edit two places, by hand or by asking an agent to use its own file tools; tesseract's `write_note` refuses the rule files whatever the request:
+
+- In `## Ownership`, the line "Everything OUTSIDE `Claude/` belongs to …": put the user's own name, or "the vault owner".
+- In `## Organizer`, the sentence "Standing permission (granted by …, 2026-07-08): …", which ends at `share ≥ 0.7).`: it names the person who wrote Tesseract, not the user. Replace it with the current `## Organizer` text from `vault/constitution.md` in the checkout, up to and including `above 0.`, writing the user's name (or "the vault owner") for each `{OWNER}`.
+
+Skill copies installed from that release still address the person who wrote Tesseract. Print `<py> -m tesseract_mcp.skill_sync --force` for the user to run; only `--force` replaces them.
 
 ## 5. MCP registration (client config: user runs)
 
-1. `<py> -m tesseract_mcp.mcp_sync --check --vault <vault>`; show the report (exit 1 means missing or drifted).
+1. `<py> -m tesseract_mcp.mcp_sync --check --vault <vault>`; show the report (exit 1 means missing or drifted). It registers only `tesseract`; the `fetch` and `arxiv` servers are listed as optional and are added only with `--with-optional`, which print only if the user asks for them.
 2. Print, for the user to run: `cp ~/.claude.json ~/.claude.json.bak-$(date +%Y%m%d-%H%M%S) && <py> -m tesseract_mcp.mcp_sync --vault <vault>` (Windows: `Copy-Item` the file first, then the same `mcp_sync` command).
 
 Other clients: show the README "MCP client configuration" snippet; the user makes the edit. Use one `TESSERACT_AGENT_NAME` per agent.
@@ -59,7 +71,7 @@ ASK first: indexing makes one model call per note. After a yes, `<py> -m tessera
 
 ## 9. Librarian preview
 
-Once a graph exists, even `--dry-run` asks a model about duplicate entities, so ASK first. After a yes, `<py> -m tesseract_mcp.librarian <vault> --dry-run`; show the report. Schedule nothing unless asked.
+`--dry-run` makes no model calls. After telling the user, run `<py> -m tesseract_mcp.librarian <vault> --dry-run`; show the report. A live run (without `--dry-run`) makes model calls once a graph exists, so ASK first. Schedule nothing unless asked.
 
 ## 10. Hand back
 

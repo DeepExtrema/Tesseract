@@ -97,7 +97,7 @@ def test_resume_matches_project_substring_newest_first(vault, vault_dir):
     _write_session(vault_dir, "2026-07-09 Evals.md",
                    "tesseract-mcp", "2026-07-09 10:00", "Shipped evals.")
     _write_session(vault_dir, "2026-07-05 Other.md",
-                   "sentinel", "2026-07-05 10:00", "Unrelated work.")
+                   "harbor", "2026-07-05 10:00", "Unrelated work.")
     bundle = recall.resume_bundle(vault, "tesseract")
     assert bundle["mode"] == "resume"
     assert bundle["project"] == "tesseract"
@@ -122,7 +122,7 @@ def test_resume_decisions_and_tasks_filter_by_project(vault, vault_dir):
     (vault_dir / "Claude" / "Decisions.md").write_text(
         "# Decisions\n\n"
         "- 2026-07-08 — hybrid search ships in tesseract ([[x]])\n"
-        "- 2026-07-09 — sentinel retired\n",
+        "- 2026-07-09 — harbor retired\n",
         encoding="utf-8",
     )
     (vault_dir / "Claude" / "Tasks.md").write_text(
@@ -200,3 +200,60 @@ def test_context_cli_survives_missing_vault(tmp_path):
                                              "PYTHONPATH": "src"},
     )
     assert r.returncode == 0 and r.stdout.strip() == ""
+
+
+def _exact_fixture(vault_dir):
+    _write_session(vault_dir, "2026-11-29 demo.md", "demo", "2026-11-29 10:00",
+                   "Demo work.")
+    (vault_dir / "Claude" / "Tasks.md").write_text(
+        "# Tasks\n\n- [ ] demo: push the release\n- [ ] I'm checking a.m. slots\n",
+        encoding="utf-8")
+    (vault_dir / "Claude" / "Decisions.md").write_text(
+        "# Decisions\n\n- 2026-11-29 — [[demo]] ships weekly\n", encoding="utf-8")
+
+
+def test_exact_context_does_not_match_a_folder_name_inside_another_project(vault, vault_dir):
+    _exact_fixture(vault_dir)
+    assert recall.context_block(vault, "m", exact=True) == ""
+    assert recall.context_block(vault, "dem", exact=True) == ""
+    assert "Demo work." in recall.context_block(vault, "m")  # skills keep substring
+
+
+def test_exact_context_matches_the_whole_project_name(vault, vault_dir):
+    _exact_fixture(vault_dir)
+    block = recall.context_block(vault, "Demo", exact=True)
+    assert "Session: 2026-11-29 demo — Demo work." in block
+    assert "Open task: demo: push the release" in block
+    assert "- 2026-11-29 — [[demo]] ships weekly" in block
+    assert "a.m." not in block
+
+
+def test_context_cli_exact_flag(vault, vault_dir):
+    import subprocess
+    import sys
+
+    _exact_fixture(vault_dir)
+    args = [sys.executable, "-m", "tesseract_mcp.recall", "--vault", str(vault_dir),
+            "--context", "--exact", "--project"]
+    env = {**os.environ, "PYTHONPATH": "src"}
+    m = subprocess.run(args + ["m"], capture_output=True, text=True, env=env)
+    demo = subprocess.run(args + ["demo"], capture_output=True, text=True, env=env)
+    assert m.returncode == 0 and m.stdout == ""
+    assert "Demo work." in demo.stdout
+
+
+@pytest.mark.parametrize("folder, task, decision", [
+    ("m", "buy 5 m of cable for the garage", "- 2026-11-01 — decided m is fine"),
+    ("app", "fix the app login for clientX", "- 2026-11-01 — the app ships"),
+    ("src", "tesseract: review the src folder", "- 2026-11-01 — tesseract: src stays"),
+])
+def test_exact_context_needs_the_lines_own_project_label(vault, vault_dir, folder, task,
+                                                         decision):
+    (vault_dir / "Claude" / "Tasks.md").write_text(
+        f"# Tasks\n\n- [ ] {task}\n- [ ] {folder}: labelled task\n", encoding="utf-8")
+    (vault_dir / "Claude" / "Decisions.md").write_text(
+        f"# Decisions\n\n{decision}\n- 2026-11-02 — {folder}: labelled decision\n",
+        encoding="utf-8")
+    block = recall.context_block(vault, folder, exact=True)
+    assert block.splitlines() == [f"Open task: {folder}: labelled task",
+                                  f"- 2026-11-02 — {folder}: labelled decision"]

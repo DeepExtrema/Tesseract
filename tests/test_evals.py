@@ -162,6 +162,7 @@ def test_validate_paths_rejects_paths_escaping_the_vault(tmp_path):
 from tesseract_mcp.evals import FIXTURE_GOLDEN, FIXTURE_VAULT
 
 
+@pytest.mark.skipif(not FIXTURE_GOLDEN.is_file(), reason="evals/ is not in the source archive; run these tests from a git checkout")
 def test_fixture_golden_paths_all_exist():
     queries = load_golden(FIXTURE_GOLDEN)
     assert len(queries) == 17

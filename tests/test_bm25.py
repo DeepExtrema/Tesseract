@@ -14,15 +14,15 @@ def score(corpus, query):
 
 
 def test_tokenize_lowercases_and_splits():
-    assert tokenize("Sentinel-ESG Pipeline!") == ["sentinel", "esg", "pipeline"]
+    assert tokenize("Harbor-Ledger Pipeline!") == ["harbor", "ledger", "pipeline"]
 
 
 def test_score_is_zero_without_a_shared_token():
     corpus = {
-        "a.md": "the sentinel esg pipeline ingests incident data",
+        "a.md": "the harbor ledger pipeline ingests incident data",
         "b.md": "an unrelated note about weather patterns",
     }
-    got = score(corpus, "sentinel pipeline")
+    got = score(corpus, "harbor pipeline")
     assert got["a.md"] > 0
     assert got["b.md"] == 0
 

@@ -3,13 +3,13 @@
 Deterministic packaging of what the /digest and /resume skills render —
 no LLM calls, no writes. Each section degrades independently: a failure
 becomes {"status": "error", ...} instead of killing the bundle.
-Spec: docs/superpowers/specs/2026-07-10-recall-harness-design.md.
 """
 
 from __future__ import annotations
 
 import argparse
 import functools
+import re
 import sys
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
@@ -106,13 +106,40 @@ def _body_excerpt(text: str, limit: int = 400) -> str:
     return " ".join(body_text(text).split())[:limit]
 
 
-def _session_notes(notes: Sequence[corpus.Note], project: str, limit: int) -> list[dict]:
+# A line's own project label: after an optional "- " and "YYYY-MM-DD — ",
+# either "name:" or "[[name]]" at the start ("- [ ] demo: ship it",
+# "- 2026-11-29 — [[demo]] ships weekly").
+_PROJECT_LABEL = re.compile(
+    r"^(?:- )?(?:\d{4}-\d{2}-\d{2}\s*[—–-]\s*)?(?:\[\[([^\]|]+)(?:\|[^\]]*)?\]\]|([^:\[\]\n]+):\s)")
+
+
+def _text_matcher(project: str, exact: bool) -> Callable[[str], bool]:
+    """Whether a line of text is about `project`. Default: the name appears
+    anywhere (case-folded substring), as the recall skills want. exact: the
+    line's own project label equals the name, as the session hook wants; a
+    line without a label, or that only mentions the name, is left out."""
+    q = project.casefold()
+    if not exact:
+        return lambda text: q in text.casefold()
+
+    def labelled(text: str) -> bool:
+        m = _PROJECT_LABEL.match(text.strip())
+        return bool(m) and (m.group(1) or m.group(2)).strip().casefold() == q
+    return labelled
+
+
+def _session_notes(
+    notes: Sequence[corpus.Note], project: str, limit: int, exact: bool = False
+) -> list[dict]:
     q = project.casefold()
     sessions = []
     for note in notes:
         text, meta, rel = note.text, note.meta, note.rel
-        hay = f"{meta.get('project', '')} {note.parts[-1][:-3]}".casefold()
-        if q not in hay:
+        if exact:
+            # the session's own project field, equal after case-folding
+            if str(meta.get("project") or "").strip().casefold() != q:
+                continue
+        elif q not in f"{meta.get('project', '')} {note.parts[-1][:-3]}".casefold():
             continue
         created = str(meta.get("created") or "")
         if not created:
@@ -124,8 +151,10 @@ def _session_notes(notes: Sequence[corpus.Note], project: str, limit: int) -> li
     return sessions[:limit]
 
 
-def resume_bundle(vault: Vault, project: str, limit: int = 10) -> dict:
-    q = project.casefold()
+def resume_bundle(
+    vault: Vault, project: str, limit: int = 10, exact: bool = False
+) -> dict:
+    matches = _text_matcher(project, exact)
     snapshot = _snapshot(vault)
 
     def _decisions() -> dict:
@@ -134,13 +163,13 @@ def resume_bundle(vault: Vault, project: str, limit: int = 10) -> dict:
             return {"lines": []}
         lines = [
             ln for ln in target.read_text(encoding="utf-8").splitlines()
-            if ln.startswith("- ") and q in ln.casefold()
+            if ln.startswith("- ") and matches(ln)
         ]
         return {"lines": lines}
 
     def _open_tasks() -> dict:
         tasks = tasks_mod.tasks_in(snapshot().ordered)
-        return {"tasks": [t for t in tasks if q in t["text"].casefold()]}
+        return {"tasks": [t for t in tasks if matches(t["text"])]}
 
     def _entities() -> dict:
         db = db_path(vault.root)
@@ -161,7 +190,7 @@ def resume_bundle(vault: Vault, project: str, limit: int = 10) -> dict:
         "sessions": _section(
             lambda: {"notes": _session_notes(
                 snapshot().under(corpus.folder_parts(vault, "Claude/Sessions")),
-                project, limit,
+                project, limit, exact,
             )}
         ),
         "decisions": _section(_decisions),
@@ -170,11 +199,14 @@ def resume_bundle(vault: Vault, project: str, limit: int = 10) -> dict:
     }
 
 
-def context_block(vault: Vault, project: str | None, budget: int = 2000) -> str:
-    """Hook-friendly context snippet: latest sessions, open tasks, decisions."""
+def context_block(
+    vault: Vault, project: str | None, budget: int = 2000, exact: bool = False
+) -> str:
+    """Hook-friendly context snippet: latest sessions, open tasks, decisions.
+    exact: match the project by whole name, not substring (resume_bundle)."""
     if not project:
         return ""
-    bundle = resume_bundle(vault, project, limit=10)
+    bundle = resume_bundle(vault, project, limit=10, exact=exact)
     parts: list[str] = []
     sessions = bundle.get("sessions") or {}
     if sessions.get("status") == "ok":
@@ -207,9 +239,12 @@ def main() -> None:
         parser.add_argument("--context", action="store_true")
         parser.add_argument("--project")
         parser.add_argument("--budget", type=int, default=2000)
+        parser.add_argument("--exact", action="store_true",
+                            help="match the project by whole name, not substring")
         args = parser.parse_args()
         if args.context:
-            block = context_block(Vault(args.vault), args.project, budget=args.budget)
+            block = context_block(Vault(args.vault), args.project,
+                                  budget=args.budget, exact=args.exact)
             print(block, end="")
     except Exception:
         return

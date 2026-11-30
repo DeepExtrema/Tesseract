@@ -1,9 +1,14 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+import pytest
 
-from install_conventions import install
+SCRIPTS = Path(__file__).parent.parent / "scripts"
+if not (SCRIPTS / "install_conventions.py").is_file():
+    pytest.skip("scripts/install_conventions.py is not in the source archive; run these tests from a git checkout", allow_module_level=True)
+sys.path.insert(0, str(SCRIPTS))
+
+from install_conventions import install  # noqa: E402
 
 
 def test_installs_structure(tmp_path):

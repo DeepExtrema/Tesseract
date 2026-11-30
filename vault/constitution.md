@@ -1,5 +1,5 @@
 ---
-created: 2026-07-05
+created: {DATE}
 agent: claude
 tags: [meta, constitution]
 ---
@@ -12,7 +12,7 @@ Rules for every AI agent writing to this vault. Read this before writing.
 
 - Everything under `Claude/` is agent territory: write freely, following the
   structure below.
-- Everything OUTSIDE `Claude/` belongs to Taimoor. Read freely; write only
+- Everything OUTSIDE `Claude/` belongs to {OWNER}. Read freely; write only
   when explicitly asked, and confirm the exact path first.
 
 ## Structure
@@ -97,14 +97,20 @@ human-owned: propose changes in prose, never edit it.
 
 ## Organizer
 
-Standing permission (granted by Taimoor, 2026-07-08): the organizer may
-move notes within the human topical tree autonomously — vault-root notes
-and misfiled notes in topical folders — filing each where its semantic
-neighbors live (K=10 cosine vote, share ≥ 0.7). It NEVER touches Claude/,
-00 - Maps of Content, dotfolders, non-markdown files, or notes with
-`organize: false` frontmatter; it never creates or renames folders; on any
-duplicate filename stem it proposes instead of moving. Every move is
-journaled to Claude/Organizer.md and reversible via the undo_move tool.
+The organizer files notes in the human topical tree where their semantic
+neighbors live (K=10 cosine vote, share ≥ 0.7): vault-root notes and
+misfiled notes in the existing top-level folders. It moves notes only in a
+sweep that applies, and {OWNER} decides when one runs: the Librarian
+(`python -m tesseract_mcp.librarian`, run by hand or scheduled; its first
+applying run needs a reviewed `--dry-run` and then `--confirm-first-run`,
+and by default it moves at most 10 notes per run and 20 per day) or
+`python -m tesseract_mcp.organize`. An agent's `organize_vault(apply=True)`
+moves nothing unless {OWNER} sets `TESSERACT_AGENT_MOVES_PER_DAY` above 0.
+It NEVER touches Claude/, 00 - Maps of Content, dotfolders, non-markdown
+files, or notes with `organize: false` frontmatter; it never creates or
+renames folders; on any duplicate filename stem it proposes instead of
+moving. Every move is journaled to Claude/Organizer.md and reversible via
+the undo_move tool.
 Low-confidence classifications queue as proposals in the same note —
 resolving them teaches future votes. Only the owner dismisses a proposal, by
 ticking its box in the Organizer proposals block; an agent may tick one only

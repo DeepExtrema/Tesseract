@@ -60,8 +60,8 @@ def test_missing_env_var_raises(monkeypatch):
 def test_search_brain_returns_dicts():
     hits = server.search_brain("ingestion pipeline")
     assert hits[0] == {
-        "path": "Projects/Sentinel ESG.md",
-        "excerpt": "ESG incident ingestion pipeline with CouchDB-free architecture.",
+        "path": "Projects/Harbor Ledger.md",
+        "excerpt": "Ops incident ingestion pipeline with CouchDB-free architecture.",
     }
 
 
@@ -146,8 +146,8 @@ def test_add_and_list_tasks_roundtrip():
 
 def test_query_notes_roundtrip():
     assert any(
-        r["path"] == "Projects/Sentinel ESG.md"
-        for r in server.query_notes(tags=["esg"])
+        r["path"] == "Projects/Harbor Ledger.md"
+        for r in server.query_notes(tags=["ops"])
     )
 
 
@@ -162,7 +162,7 @@ def test_index_and_graph_tools_roundtrip(monkeypatch):
 
     class FakeExtractor:
         def extract(self, path, content):
-            if "Sentinel" in path:
+            if "Harbor" in path:
                 return Extraction(
                     [{"name": "Acme Corp", "type": "organization", "aliases": [], "summary": "Co."}],
                     [],
@@ -176,7 +176,7 @@ def test_index_and_graph_tools_roundtrip(monkeypatch):
     found = server.find_entity("acme")
     assert found and found[0]["type"] == "organization"
 
-    related = server.related_notes("Projects/Sentinel ESG.md")
+    related = server.related_notes("Projects/Harbor Ledger.md")
     assert isinstance(related, list)
 
     s = server.graph_stats()
@@ -230,7 +230,7 @@ def test_context_bundle_composes_search_and_graph(monkeypatch):
 
     class FakeExtractor:
         def extract(self, path, content):
-            if "Sentinel" in path:
+            if "Harbor" in path:
                 return Extraction(
                     [{"name": "Acme Corp", "type": "organization", "aliases": [], "summary": "Co."}],
                     [],
@@ -242,7 +242,7 @@ def test_context_bundle_composes_search_and_graph(monkeypatch):
 
     bundle = server.context_bundle("ingestion pipeline")
     assert bundle["hits"]
-    assert bundle["hits"][0]["path"] == "Projects/Sentinel ESG.md"
+    assert bundle["hits"][0]["path"] == "Projects/Harbor Ledger.md"
     assert any(e["name"] == "Acme Corp" for e in bundle["entities"])
     assert isinstance(bundle["related_notes"], list)
 
@@ -329,7 +329,7 @@ def test_write_note_outside_claude_refused_while_caretaker_lock_held(vault_dir):
 
 @pytest.fixture
 def many_entities(monkeypatch):
-    """Sentinel ESG mentions 35 entities of its own and one it shares with
+    """Harbor Ledger mentions 35 entities of its own and one it shares with
     Daily; "Zeta Shared" sorts last by path."""
     from tesseract_mcp.extractor import Extraction
 
@@ -343,7 +343,7 @@ def many_entities(monkeypatch):
 
     class FakeExtractor:
         def extract(self, path, content):
-            if "Sentinel" in path:
+            if "Harbor" in path:
                 return Extraction(own + [shared], [relation])
             if path == "Daily.md":
                 return Extraction([shared], [])
@@ -355,7 +355,7 @@ def many_entities(monkeypatch):
 
 def test_context_bundle_entities_are_short_capped_and_most_shared_first(many_entities):
     bundle = server.context_bundle("pipeline")
-    assert {"Projects/Sentinel ESG.md", "Daily.md"} <= {h["path"] for h in bundle["hits"]}
+    assert {"Projects/Harbor Ledger.md", "Daily.md"} <= {h["path"] for h in bundle["hits"]}
     entities = bundle["entities"]
     assert len(entities) == server.BUNDLE_ENTITIES == 30
     assert entities[0] == {
@@ -386,8 +386,8 @@ def test_context_bundle_without_graph_still_returns_hits():
 
 
 def test_organize_vault_dry_run_default(vault_dir):
-    (vault_dir / "02 - Space").mkdir()
-    (vault_dir / "02 - Space" / "Orbits.md").write_text("space orbits\n", encoding="utf-8")
+    (vault_dir / "02 - Astronomy").mkdir()
+    (vault_dir / "02 - Astronomy" / "Orbits.md").write_text("space orbits\n", encoding="utf-8")
     (vault_dir / "Loose.md").write_text("space loose note\n", encoding="utf-8")
 
     class FakeEmbedder:
@@ -406,7 +406,7 @@ def test_organize_vault_dry_run_default(vault_dir):
 
 def test_undo_move_tool_raises_cleanly_when_nothing_to_undo():
     with pytest.raises(VaultError, match="No undoable move"):
-        server.undo_move("02 - Space/Nope.md")
+        server.undo_move("02 - Astronomy/Nope.md")
 
 
 def test_librarian_status_before_first_sweep():

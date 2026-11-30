@@ -12,14 +12,14 @@ def test_query_notes_by_project(vault):
 
 
 def test_query_notes_by_tags_case_insensitive(vault):
-    got = graph.query_notes(vault, tags=["ESG"])
-    assert [r["path"] for r in got] == ["Projects/Sentinel ESG.md"]
+    got = graph.query_notes(vault, tags=["OPS"])
+    assert [r["path"] for r in got] == ["Projects/Harbor Ledger.md"]
 
 
 def test_query_notes_plain_lists_frontmattered_only(vault):
     got = graph.query_notes(vault)
     paths = {r["path"] for r in got}
-    assert "Projects/Sentinel ESG.md" in paths
+    assert "Projects/Harbor Ledger.md" in paths
     assert "Daily.md" not in paths  # no frontmatter
 
 

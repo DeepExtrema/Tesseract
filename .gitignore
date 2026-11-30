@@ -10,3 +10,10 @@ server/.env
 .worktrees/
 .gstack/
 .cursor/hooks/state/
+
+# host-specific agent facts
+AGENTS.local.md
+
+# local planning notes and the private-term list for the identifier check
+docs/plans/
+.private-terms

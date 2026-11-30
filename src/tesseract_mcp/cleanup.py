@@ -7,8 +7,7 @@ sweep only reports pending repairs unless auto-repair is opted in
 (`librarian --auto-cleanup` / TESSERACT_AUTO_CLEANUP=1): the original
 Librarian plan made health findings report-only. `--apply-repairs` here
 applies them by hand. Retiring an entity note is always propose-only,
-applied via `--apply-retirements`. See
-docs/superpowers/specs/2026-07-13-graph-deletion-cleanup-design.md.
+applied via `--apply-retirements`.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ from .graphstore import (
     resolve_redirect,
     section_lines,
 )
-from .search import parse_frontmatter
+from .search import iter_note_files, parse_frontmatter
 from .vault import Vault, VaultError
 
 MAX_RETRACTIONS_PER_SWEEP = 100
@@ -65,8 +64,8 @@ def _mentioning_entities(vault: Vault, note_rel: str) -> list[str]:
     if not graph_dir.is_dir():
         return []
     return sorted(
-        "/".join(p.relative_to(vault.root).parts)[:-3]
-        for p in graph_dir.rglob("*.md")
+        rel[:-3]
+        for p, rel in iter_note_files(vault, GRAPH_ROOT)
         if marker in p.read_text(encoding="utf-8", errors="ignore")
     )
 
@@ -156,7 +155,7 @@ def repair_relations(
     # targets repeat heavily across the graph's relation lines; repair never
     # touches a target's own frontmatter, so one status per target per pass
     status_cache: dict[str, tuple[str, str | None]] = {}
-    for p in sorted(graph_dir.rglob("*.md")):
+    for p, _rel in iter_note_files(vault, GRAPH_ROOT):
         if fixed + removed >= limit:
             break
         text = p.read_text(encoding="utf-8", errors="ignore")
@@ -202,7 +201,7 @@ def flatten_stubs(vault: Vault, now: datetime, dry: bool = False) -> dict:
     flattened = retired = 0
     if not graph_dir.is_dir():
         return {"flattened": 0, "retired_stubs": 0}
-    for p in sorted(graph_dir.rglob("*.md")):
+    for p, _rel in iter_note_files(vault, GRAPH_ROOT):
         text = p.read_text(encoding="utf-8", errors="ignore")
         meta = parse_frontmatter(text)
         if not meta.get("merged_into") or meta.get("retired"):
@@ -243,7 +242,7 @@ def find_orphans(vault: Vault) -> list[dict]:
         return []
     candidates: list[dict] = []
     inbound: set[str] = set()
-    for p in sorted(graph_dir.rglob("*.md")):
+    for p, _rel in iter_note_files(vault, GRAPH_ROOT):
         text = p.read_text(encoding="utf-8", errors="ignore")
         meta = parse_frontmatter(text)
         rel_lines = section_lines(text, RELATIONS_HEADER)

@@ -10,6 +10,7 @@ itself (flock vs. msvcrt) lives in the platforms backend.
 
 from __future__ import annotations
 
+import os
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -26,7 +27,10 @@ class LockBusy(VaultError):
 @contextmanager
 def caretaker_lock(state_root: str | Path):
     path = Path(state_root) / LOCK_FILE
-    f = open(path, "a+b")
+    # owner-only (0600), like the rest of the state dir; existing files keep
+    # their mode
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+    f = os.fdopen(fd, "r+b")
     try:
         try:
             platforms.current.try_lock(f)

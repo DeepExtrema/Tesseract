@@ -2,8 +2,8 @@
 
 Given the graph's entities, decide which small same-type groups to ask the
 LLM to dedupe, in size-capped batches, so consolidation work never scales
-with total graph size. See
-docs/superpowers/specs/2026-07-12-scalable-consolidation-design.md.
+with total graph size. See the
+consolidation section of docs/ARCHITECTURE.md.
 """
 
 from __future__ import annotations

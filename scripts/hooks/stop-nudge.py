@@ -7,8 +7,7 @@ anywhere in the transcript. If the session looks significant (tool uses
 >= NUDGE_THRESHOLD) and no `log_session` was seen, prints a one-line
 reminder to stdout.
 
-Contract (spec: docs/superpowers/specs/2026-07-11-discipline-hooks-design.md,
-component 3): nudge, not enforcement. ANY doubt or error -> exit 0 silently.
+Contract: nudge, not enforcement. ANY doubt or error -> exit 0 silently.
 Never exit nonzero (zero false blocks). Stdlib only.
 """
 

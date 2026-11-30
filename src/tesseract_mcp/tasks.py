@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from . import corpus
+from .frontmatter import body_text
 from .vault import NoteExists, Vault
 
 TASKS_FILE = "Claude/Tasks.md"
@@ -53,7 +54,8 @@ def tasks_in(notes: Sequence[corpus.Note], include_done: bool = False) -> list[d
             continue
         text, rel = note.text, note.rel
         managed = False
-        for line in text.splitlines():
+        # a "- [ ]" line inside the YAML frontmatter is a field value, not a task
+        for line in body_text(text).splitlines():
             marker = _MANAGED_BLOCK.match(line)
             if marker:
                 managed = marker.group(1) == "start"

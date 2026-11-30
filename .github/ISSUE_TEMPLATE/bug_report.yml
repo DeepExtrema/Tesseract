@@ -13,7 +13,7 @@ body:
     id: what
     attributes:
       label: What happened
-      description: Include the exact error or the wrong output. Redact vault content you don't want public.
+      description: Include the exact error or the wrong output. This issue is public, so redact vault content, absolute paths (they carry your user name), note titles and folder names, hostnames and any credential. Security or privacy problems go through private reporting instead (see SECURITY.md).
     validations:
       required: true
   - type: textarea

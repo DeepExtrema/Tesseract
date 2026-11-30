@@ -24,6 +24,22 @@ MAX_ATTEMPTS = 3
 CARETAKER_NOTES = frozenset({"Claude/Organizer.md", "Claude/Librarian.md"})
 
 
+def _owner_only(path: Path, mode: int) -> None:
+    """State holds note text (summaries, evidence, paths): owner-only on
+    POSIX, installs from before this rule included. No-op on Windows."""
+    if os.name != "posix":
+        return
+    try:
+        if path.stat().st_mode & 0o777 != mode:
+            path.chmod(mode)
+    except OSError:
+        pass  # not ours to change; reading and writing still work
+
+
+def private_file(path: Path) -> None:
+    _owner_only(path, 0o600)
+
+
 def state_dir(vault_root: str | Path | None = None, *, create: bool = True) -> Path:
     override = os.environ.get("TESSERACT_STATE_DIR")
     if override:
@@ -38,7 +54,10 @@ def state_dir(vault_root: str | Path | None = None, *, create: bool = True) -> P
         digest = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()[:12]
         d = Path.home() / ".tesseract-mcp" / digest
     if create:
-        d.mkdir(parents=True, exist_ok=True)
+        d.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not override:
+            _owner_only(d.parent, 0o700)
+        _owner_only(d, 0o700)
     return d
 
 
@@ -71,7 +90,9 @@ def load_manifest(vault_root: str | Path | None = None) -> dict:
 
 
 def save_manifest(manifest: dict, vault_root: str | Path | None = None) -> None:
-    write_text_atomic(_manifest_path(vault_root), json.dumps(manifest, indent=2))
+    path = _manifest_path(vault_root)
+    write_text_atomic(path, json.dumps(manifest, indent=2))
+    private_file(path)
 
 
 def scan_notes(vault: Vault, ignore: tuple[str, ...] = DEFAULT_IGNORE) -> dict[str, str]:

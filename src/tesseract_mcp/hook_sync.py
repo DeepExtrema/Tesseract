@@ -9,9 +9,7 @@ when anything is pending, for use as a drift probe).
 
 Config placement: hooks live in the user-scope
 ~/.claude/settings.json (override via CLAUDE_SETTINGS_PATH, used by tests
-and anyone syncing a non-default profile) — see
-docs/superpowers/specs/2026-07-11-discipline-hooks-design.md, "Config
-placement".
+and anyone syncing a non-default profile).
 """
 
 from __future__ import annotations

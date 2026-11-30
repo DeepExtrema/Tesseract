@@ -52,8 +52,8 @@ def test_hybrid_search_exact_keyword_match(vault, vault_dir):
 
 
 def test_hybrid_search_respects_tag_filter(vault):
-    hits = hybrid_search(vault, vault.root, FakeEmbedder(), "e", tags=["esg"])
-    assert [h.path for h in hits] == ["Projects/Sentinel ESG.md"]
+    hits = hybrid_search(vault, vault.root, FakeEmbedder(), "e", tags=["ops"])
+    assert [h.path for h in hits] == ["Projects/Harbor Ledger.md"]
 
 
 def test_hybrid_search_respects_limit(vault, vault_dir):
@@ -101,20 +101,20 @@ def test_excerpt_line_match_never_returns_frontmatter_line():
 # an empty body. BM25 and the embeddings rank the whole file, so these are
 # ranked hits with nothing in the body to preview.
 FRONTMATTER_ONLY_NOTE = (
-    "---\nCategory: Space\nEntity Type: Customer\n"
-    "Notes: Smallsat constellation operator with 200+ satellites.\n---\n"
+    "---\nCategory: Logistics\nEntity Type: Supplier\n"
+    "Notes: Freight forwarder with 200+ trucks.\n---\n"
 )
 
 
 def test_excerpt_frontmatter_field_match_when_body_is_empty():
-    assert _excerpt(FRONTMATTER_ONLY_NOTE, "Companies/Planet Labs.md", "satellites") == (
-        "Notes: Smallsat constellation operator with 200+ satellites."
+    assert _excerpt(FRONTMATTER_ONLY_NOTE, "Companies/Example Freight.md", "trucks") == (
+        "Notes: Freight forwarder with 200+ trucks."
     )
 
 
 def test_excerpt_frontmatter_only_note_falls_back_to_first_field():
-    assert _excerpt(FRONTMATTER_ONLY_NOTE, "Companies/Planet Labs.md", "zzz") == (
-        "Category: Space"
+    assert _excerpt(FRONTMATTER_ONLY_NOTE, "Companies/Example Freight.md", "zzz") == (
+        "Category: Logistics"
     )
 
 
@@ -153,23 +153,23 @@ def test_hybrid_search_semantic_hit_excerpt_is_not_frontmatter(vault, vault_dir)
 def test_substring_fallback_still_works_when_bm25_empty(vault):
     # Single-character query: BM25's [a-z0-9]+ tokenizer yields no token
     # matches, so the substring fallback must still return results.
-    hits = hybrid_search(vault, vault.root, FakeEmbedder(), "e", tags=["esg"])
-    assert [h.path for h in hits] == ["Projects/Sentinel ESG.md"]
+    hits = hybrid_search(vault, vault.root, FakeEmbedder(), "e", tags=["ops"])
+    assert [h.path for h in hits] == ["Projects/Harbor Ledger.md"]
 
 
 def test_folder_scoped_hit_on_a_frontmatter_only_note_has_an_excerpt(vault, vault_dir):
     # Reported as "folder-scoped search returns empty excerpts": the folders
     # that were scoped into happen to hold imported, body-less notes.
     (vault_dir / "Companies").mkdir()
-    (vault_dir / "Companies" / "Planet Labs.md").write_text(
+    (vault_dir / "Companies" / "Example Freight.md").write_text(
         FRONTMATTER_ONLY_NOTE, encoding="utf-8"
     )
     hits = hybrid_search(
-        vault, vault.root, FakeEmbedder(), "satellites", folder="Companies"
+        vault, vault.root, FakeEmbedder(), "trucks", folder="Companies"
     )
     by_path = {h.path: h.excerpt for h in hits}
-    assert by_path["Companies/Planet Labs.md"] == (
-        "Notes: Smallsat constellation operator with 200+ satellites."
+    assert by_path["Companies/Example Freight.md"] == (
+        "Notes: Freight forwarder with 200+ trucks."
     )
 
 
@@ -343,5 +343,5 @@ def test_a_repeated_word_does_not_beat_a_title_match(vault, vault_dir):
 
 
 def test_a_search_scoped_to_one_note_returns_it(vault):
-    hits = hybrid_search(vault, vault.root, FakeEmbedder(), "pipeline", tags=["esg"])
-    assert [h.path for h in hits] == ["Projects/Sentinel ESG.md"]
+    hits = hybrid_search(vault, vault.root, FakeEmbedder(), "pipeline", tags=["ops"])
+    assert [h.path for h in hits] == ["Projects/Harbor Ledger.md"]

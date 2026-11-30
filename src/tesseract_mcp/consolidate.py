@@ -24,7 +24,7 @@ from .graphstore import (
     section_lines,
 )
 from .indexer import db_path, state_dir
-from .search import as_str_list, parse_frontmatter
+from .search import as_str_list, iter_note_files, parse_frontmatter
 from .vault import Vault
 
 PROMPT = """You are deduplicating entities in a personal knowledge graph.
@@ -46,7 +46,7 @@ def gather_entities(vault: Vault) -> list[dict]:
     graph_dir = vault.resolve(GRAPH_ROOT)
     if not graph_dir.is_dir():
         return out
-    for p in sorted(graph_dir.rglob("*.md")):
+    for p, _rel in iter_note_files(vault, GRAPH_ROOT):
         text = p.read_text(encoding="utf-8", errors="ignore")
         meta = parse_frontmatter(text)
         if meta.get("merged_into") or meta.get("retired"):
@@ -124,6 +124,8 @@ def _resolve_dup_note(vault: Vault, etype: str, name: str) -> str | None:
         return None
     needle = name.casefold()
     for p in sorted(folder.glob("*.md")):
+        if p.name.startswith("."):
+            continue  # a legacy dot-named note: Vault refuses it
         if p.stem.casefold() != needle:
             continue
         meta = parse_frontmatter(p.read_text(encoding="utf-8", errors="ignore"))

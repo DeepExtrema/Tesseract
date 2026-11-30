@@ -1,10 +1,9 @@
 """Autonomous vault organizer: files notes where their semantic neighbors
 live, via cosine-weighted K-nearest-neighbor folder vote.
 
-Standing permission for autonomous moves in the human topical tree was
-granted by Taimoor 2026-07-08 (see the Organizer section of the
-constitution). Rails: journal + undo, proposals queue below the confidence
-threshold, hard exclusions below.
+Moves happen only in sweeps that apply, which the vault owner runs or
+schedules (see the Organizer section of the constitution). Rails: journal +
+undo, proposals queue below the confidence threshold, hard exclusions below.
 """
 
 from __future__ import annotations
@@ -30,8 +29,8 @@ from .mover import (
     rename_vector_cache_entry,
     reverse_rewrites,
 )
-from .search import parse_frontmatter
-from .vault import Vault, VaultError, _retry_locked, _write_all, write_text_atomic
+from .search import iter_note_files, parse_frontmatter
+from .vault import Vault, VaultError, _retry_locked, _write_all, note_inside, write_text_atomic
 
 EXCLUDED_DIRS = frozenset({
     "Claude", "00 - Maps of Content", ".obsidian", ".smart-env",
@@ -70,10 +69,13 @@ _LINE_RE = re.compile(
 
 def discover_taxonomy(vault: Vault) -> list[str]:
     """Existing top-level folders = the frozen taxonomy. All dot-directories
-    are config/tooling (e.g. .claude slash commands), never topical."""
+    are config/tooling (e.g. .claude slash commands), never topical, and a
+    symlinked folder that leads outside the vault or into a dot-folder is
+    not a folder of notes."""
     return sorted(
         p.name for p in vault.root.iterdir()
         if p.is_dir() and p.name not in EXCLUDED_DIRS and not p.name.startswith(".")
+        and note_inside(vault.root, p)
         and not sheets.is_sheet_folder(vault, p.name)
     )
 
@@ -97,11 +99,12 @@ def _wants_organizing(vault: Vault, rel: str) -> bool:
 
 
 def iter_organized(vault: Vault) -> list[str]:
-    """Rel paths of .md notes currently inside taxonomy folders."""
+    """Rel paths of .md notes currently inside taxonomy folders. Hidden
+    (dot) notes and symlinks leaving the vault are not notes (search skips
+    them too), and Vault refuses to read them."""
     out: list[str] = []
     for folder in discover_taxonomy(vault):
-        for p in sorted((vault.root / folder).rglob("*.md")):
-            out.append("/".join(p.relative_to(vault.root).parts))
+        out.extend(rel for _p, rel in iter_note_files(vault, folder))
     return out
 
 
@@ -114,6 +117,7 @@ def iter_candidates(vault: Vault, organized: list[str] | None = None) -> list[st
     root_notes = sorted(
         p.name for p in vault.root.iterdir()
         if p.is_file() and p.suffix == ".md" and p.name not in EXCLUDED_ROOT_FILES
+        and not p.name.startswith(".")
     )
     return [
         rel for rel in root_notes + organized

@@ -21,12 +21,12 @@ def test_safe_filename_strips_brackets_and_newlines():
 
 
 def test_make_frontmatter_fields():
-    fm = notes.make_frontmatter(project="sentinel", tags=["esg"], created=NOW)
+    fm = notes.make_frontmatter(project="harbor", tags=["ops"], created=NOW)
     assert fm.startswith("---\n")
     assert "created: 2026-07-05 14:30" in fm
     assert "agent: claude" in fm
-    assert "project: sentinel" in fm
-    assert "- esg" in fm
+    assert "project: harbor" in fm
+    assert "- ops" in fm
     assert fm.endswith("---\n\n")
 
 
@@ -100,11 +100,11 @@ def test_upsert_concept_matches_name_case_insensitively(vault):
 
 def test_make_frontmatter_yaml_roundtrip_with_special_chars():
     fm = notes.make_frontmatter(
-        project="esg: incident [pipeline]", tags=['odd"tag', "b:c"], created=NOW
+        project="ops: incident [pipeline]", tags=['odd"tag', "b:c"], created=NOW
     )
     block = fm.removeprefix("---\n").rsplit("---\n\n", 1)[0]
     meta = yaml.safe_load(block)
-    assert meta["project"] == "esg: incident [pipeline]"
+    assert meta["project"] == "ops: incident [pipeline]"
     assert meta["tags"] == ['odd"tag', "b:c"]
 
 

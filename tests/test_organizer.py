@@ -30,24 +30,24 @@ from tesseract_mcp.vault import Vault, VaultError
 def org_vault(tmp_path):
     """A vault with two topical folders, excluded dirs, and loose notes."""
     for d in (".obsidian", ".smart-env", ".trash", "00 - Maps of Content",
-              "Claude/Inbox", "02 - Space", "05 - Cooking"):
+              "Claude/Inbox", "02 - Astronomy", "05 - Baking"):
         (tmp_path / d).mkdir(parents=True)
-    (tmp_path / "02 - Space" / "NASA JPL.md").write_text(
-        "space telemetry anomaly research\n", encoding="utf-8")
-    (tmp_path / "02 - Space" / "SmallSat.md").write_text(
-        "space conference smallsat\n", encoding="utf-8")
-    (tmp_path / "02 - Space" / "Telemanom.md").write_text(
-        "space lstm telemetry\n", encoding="utf-8")
-    (tmp_path / "05 - Cooking" / "Sourdough.md").write_text(
+    (tmp_path / "02 - Astronomy" / "Observatory Log.md").write_text(
+        "space telescope eyepiece review\n", encoding="utf-8")
+    (tmp_path / "02 - Astronomy" / "Star Party.md").write_text(
+        "space conference star party\n", encoding="utf-8")
+    (tmp_path / "02 - Astronomy" / "Telescope Notes.md").write_text(
+        "space eyepiece filters\n", encoding="utf-8")
+    (tmp_path / "05 - Baking" / "Sourdough.md").write_text(
         "recipe starter flour\n", encoding="utf-8")
-    (tmp_path / "05 - Cooking" / "Ramen.md").write_text(
+    (tmp_path / "05 - Baking" / "Ramen.md").write_text(
         "recipe broth noodles\n", encoding="utf-8")
     (tmp_path / "00 - Maps of Content" / "Home.md").write_text(
         "moc\n", encoding="utf-8")
     (tmp_path / "Claude" / "Inbox" / "capture.md").write_text(
         "agent capture\n", encoding="utf-8")
     (tmp_path / "Loose Space Note.md").write_text(
-        "space orbital telemetry note\n", encoding="utf-8")
+        "space orbital eyepiece note\n", encoding="utf-8")
     (tmp_path / "Pinned.md").write_text(
         "---\norganize: false\n---\n\nspace note that must stay put\n",
         encoding="utf-8")
@@ -60,7 +60,7 @@ def test_constants_match_spec():
 
 
 def test_discover_taxonomy_excludes_hard_exclusions(org_vault):
-    assert discover_taxonomy(org_vault) == ["02 - Space", "05 - Cooking"]
+    assert discover_taxonomy(org_vault) == ["02 - Astronomy", "05 - Baking"]
 
 
 def test_discover_taxonomy_picks_up_new_human_folder(org_vault):
@@ -70,8 +70,8 @@ def test_discover_taxonomy_picks_up_new_human_folder(org_vault):
 
 def test_iter_organized_lists_taxonomy_notes_only(org_vault):
     organized = iter_organized(org_vault)
-    assert "02 - Space/NASA JPL.md" in organized
-    assert "05 - Cooking/Ramen.md" in organized
+    assert "02 - Astronomy/Observatory Log.md" in organized
+    assert "05 - Baking/Ramen.md" in organized
     assert not any(p.startswith("Claude/") for p in organized)
     assert not any(p.startswith("00 - Maps of Content") for p in organized)
 
@@ -79,7 +79,7 @@ def test_iter_organized_lists_taxonomy_notes_only(org_vault):
 def test_iter_candidates_root_and_organized_minus_pinned(org_vault):
     candidates = iter_candidates(org_vault)
     assert "Loose Space Note.md" in candidates
-    assert "02 - Space/NASA JPL.md" in candidates       # filed notes are re-checkable
+    assert "02 - Astronomy/Observatory Log.md" in candidates       # filed notes are re-checkable
     assert "Pinned.md" not in candidates                # organize: false
     assert "Claude/Inbox/capture.md" not in candidates  # excluded dir
 
@@ -89,11 +89,11 @@ COOK = [0.0, 1.0]
 MIXED = [0.7, 0.7]
 
 LABELED_VECS = {
-    "02 - Space/NASA JPL.md": SPACE,
-    "02 - Space/SmallSat.md": SPACE,
-    "02 - Space/Telemanom.md": SPACE,
-    "05 - Cooking/Sourdough.md": COOK,
-    "05 - Cooking/Ramen.md": COOK,
+    "02 - Astronomy/Observatory Log.md": SPACE,
+    "02 - Astronomy/Star Party.md": SPACE,
+    "02 - Astronomy/Telescope Notes.md": SPACE,
+    "05 - Baking/Sourdough.md": COOK,
+    "05 - Baking/Ramen.md": COOK,
 }
 LABELED = list(LABELED_VECS)
 
@@ -101,9 +101,9 @@ LABELED = list(LABELED_VECS)
 def test_classify_clear_majority():
     vectors = {**LABELED_VECS, "Loose Space Note.md": [0.9, 0.1]}
     got = classify("Loose Space Note.md", vectors, LABELED)
-    assert got.folder == "02 - Space"
+    assert got.folder == "02 - Astronomy"
     assert got.share >= 0.7
-    assert "02 - Space/NASA JPL.md" in got.neighbors
+    assert "02 - Astronomy/Observatory Log.md" in got.neighbors
 
 
 def test_classify_split_vote_low_share():
@@ -113,9 +113,9 @@ def test_classify_split_vote_low_share():
 
 
 def test_classify_candidate_never_votes_for_itself():
-    vectors = {**LABELED_VECS, "02 - Space/NASA JPL.md": SPACE}
-    got = classify("02 - Space/NASA JPL.md", vectors, LABELED)
-    assert "02 - Space/NASA JPL.md" not in got.neighbors
+    vectors = {**LABELED_VECS, "02 - Astronomy/Observatory Log.md": SPACE}
+    got = classify("02 - Astronomy/Observatory Log.md", vectors, LABELED)
+    assert "02 - Astronomy/Observatory Log.md" not in got.neighbors
 
 
 def test_classify_no_vector_or_no_labeled_returns_none():
@@ -127,9 +127,9 @@ def test_classify_no_vector_or_no_labeled_returns_none():
 
 @pytest.fixture
 def moved(org_vault):
-    record = move_note(org_vault, "Loose Space Note.md", "02 - Space/Loose Space Note.md")
+    record = move_note(org_vault, "Loose Space Note.md", "02 - Astronomy/Loose Space Note.md")
     record_move(org_vault, record, share=0.85,
-                neighbors=["02 - Space/NASA JPL.md"])
+                neighbors=["02 - Astronomy/Observatory Log.md"])
     return record
 
 
@@ -137,39 +137,39 @@ def test_record_move_writes_jsonl_and_note(org_vault, moved):
     lines = journal_path(org_vault).read_text(encoding="utf-8").strip().splitlines()
     entry = json.loads(lines[-1])
     assert entry["from"] == "Loose Space Note.md"
-    assert entry["to"] == "02 - Space/Loose Space Note.md"
+    assert entry["to"] == "02 - Astronomy/Loose Space Note.md"
     assert entry["share"] == 0.85
     note = org_vault.read(ORGANIZER_NOTE)
     assert "Loose Space Note" in note and "0.85" in note
 
 
 def test_undo_restores_location_and_journal(org_vault, moved):
-    result = undo_move(org_vault, "02 - Space/Loose Space Note.md")
+    result = undo_move(org_vault, "02 - Astronomy/Loose Space Note.md")
     assert result["restored"] == "Loose Space Note.md"
     assert (org_vault.root / "Loose Space Note.md").is_file()
-    assert not (org_vault.root / "02 - Space" / "Loose Space Note.md").exists()
+    assert not (org_vault.root / "02 - Astronomy" / "Loose Space Note.md").exists()
 
 
 def test_undo_twice_raises(org_vault, moved):
-    undo_move(org_vault, "02 - Space/Loose Space Note.md")
+    undo_move(org_vault, "02 - Astronomy/Loose Space Note.md")
     with pytest.raises(VaultError, match="No undoable move"):
-        undo_move(org_vault, "02 - Space/Loose Space Note.md")
+        undo_move(org_vault, "02 - Astronomy/Loose Space Note.md")
 
 
 def test_undo_unknown_path_raises(org_vault):
     with pytest.raises(VaultError, match="No undoable move"):
-        undo_move(org_vault, "02 - Space/Never Moved.md")
+        undo_move(org_vault, "02 - Astronomy/Never Moved.md")
 
 
 def test_undo_transfers_failure_record_back(org_vault, moved):
     """Undo restores a failing note's retry count to its original path."""
     manifest = indexer.load_manifest(org_vault.root)
-    manifest["failures"]["02 - Space/Loose Space Note.md"] = {
+    manifest["failures"]["02 - Astronomy/Loose Space Note.md"] = {
         "error": "boom", "attempts": 2}
     indexer.save_manifest(manifest, org_vault.root)
-    undo_move(org_vault, "02 - Space/Loose Space Note.md")
+    undo_move(org_vault, "02 - Astronomy/Loose Space Note.md")
     manifest = indexer.load_manifest(org_vault.root)
-    assert "02 - Space/Loose Space Note.md" not in manifest["failures"]
+    assert "02 - Astronomy/Loose Space Note.md" not in manifest["failures"]
     assert manifest["failures"]["Loose Space Note.md"] == {
         "error": "boom", "attempts": 2}
 
@@ -194,7 +194,7 @@ class ClusterEmbedder:
 def test_sweep_dry_run_reports_but_touches_nothing(org_vault):
     report = run_sweep(org_vault, ClusterEmbedder(), apply=False)
     moves = {m["from"]: m["to_folder"] for m in report["moved"]}
-    assert moves.get("Loose Space Note.md") == "02 - Space"
+    assert moves.get("Loose Space Note.md") == "02 - Astronomy"
     assert (org_vault.root / "Loose Space Note.md").is_file()  # not actually moved
     assert not journal_path(org_vault).exists()
 
@@ -202,7 +202,7 @@ def test_sweep_dry_run_reports_but_touches_nothing(org_vault):
 def test_sweep_apply_moves_and_journals(org_vault):
     report = run_sweep(org_vault, ClusterEmbedder(), apply=True)
     assert any(m["from"] == "Loose Space Note.md" for m in report["moved"])
-    assert (org_vault.root / "02 - Space" / "Loose Space Note.md").is_file()
+    assert (org_vault.root / "02 - Astronomy" / "Loose Space Note.md").is_file()
     assert not (org_vault.root / "Loose Space Note.md").exists()
     assert journal_path(org_vault).exists()
     assert report["cache_rebuilt"] is True
@@ -211,7 +211,7 @@ def test_sweep_apply_moves_and_journals(org_vault):
 def test_sweep_correctly_filed_note_skipped(org_vault):
     report = run_sweep(org_vault, ClusterEmbedder(), apply=False)
     moved_from = [m["from"] for m in report["moved"]]
-    assert "02 - Space/NASA JPL.md" not in moved_from  # already in the right place
+    assert "02 - Astronomy/Observatory Log.md" not in moved_from  # already in the right place
 
 
 def test_sweep_ambiguous_note_becomes_proposal(org_vault):
@@ -225,7 +225,7 @@ def test_sweep_ambiguous_note_becomes_proposal(org_vault):
 
 
 def test_sweep_duplicate_stem_becomes_proposal(org_vault):
-    (org_vault.root / "05 - Cooking" / "Loose Space Note.md").write_text(
+    (org_vault.root / "05 - Baking" / "Loose Space Note.md").write_text(
         "recipe named confusingly\n", encoding="utf-8")
     report = run_sweep(org_vault, ClusterEmbedder(), apply=True)
     props = {p["path"]: p for p in report["proposals"]}
@@ -236,7 +236,7 @@ def test_sweep_duplicate_stem_becomes_proposal(org_vault):
 
 def test_sweep_move_cap_defers_confident_moves(org_vault):
     (org_vault.root / "Another Space Note.md").write_text(
-        "space mission telemetry\n", encoding="utf-8")
+        "space mission eyepiece\n", encoding="utf-8")
     report = run_sweep(org_vault, ClusterEmbedder(), apply=True, max_moves=1)
     assert len(report["moved"]) == 1
     capped = [s["path"] for s in report["skipped"] if s["reason"] == "move cap reached"]
@@ -324,8 +324,8 @@ def test_server_undo_refused_while_sweep_holds_caretaker_lock(
     monkeypatch.setenv("TESSERACT_VAULT_PATH", str(org_vault.root))
     monkeypatch.setenv("TESSERACT_STATE_DIR", str(tmp_path / "state"))
     server._vault = None
-    record = move_note(org_vault, "02 - Space/SmallSat.md",
-                       "02 - Space/SmallSat Renamed.md")
+    record = move_note(org_vault, "02 - Astronomy/Star Party.md",
+                       "02 - Astronomy/Star Party Renamed.md")
     record_move(org_vault, record, share=0.9, neighbors=[])
 
     in_sweep, release = threading.Event(), threading.Event()
@@ -359,7 +359,7 @@ def test_server_undo_refused_while_sweep_holds_caretaker_lock(
         before = snap()
         with pytest.raises(ToolError, match="another caretaker"):
             asyncio.run(server.mcp.call_tool(
-                "undo_move", {"path": "02 - Space/SmallSat Renamed.md"}))
+                "undo_move", {"path": "02 - Astronomy/Star Party Renamed.md"}))
         assert snap() == before
     finally:
         release.set()
@@ -367,8 +367,8 @@ def test_server_undo_refused_while_sweep_holds_caretaker_lock(
     assert not t.is_alive()
     assert not errors, errors
 
-    result = server.undo_move("02 - Space/SmallSat Renamed.md")
-    assert result["restored"] == "02 - Space/SmallSat.md"
+    result = server.undo_move("02 - Astronomy/Star Party Renamed.md")
+    assert result["restored"] == "02 - Astronomy/Star Party.md"
     server._vault = None
 
 
@@ -388,10 +388,10 @@ def test_undo_failed_journal_write_keeps_journal(org_vault, moved, monkeypatch):
     with monkeypatch.context() as mp:
         mp.setattr(Path, "write_text", broken)
         with pytest.raises(OSError):
-            undo_move(org_vault, "02 - Space/Loose Space Note.md")
+            undo_move(org_vault, "02 - Astronomy/Loose Space Note.md")
     assert _journal_state(org_vault) == before
     entries = [json.loads(l) for l in before[0].decode().splitlines()]
-    assert entries[-1]["to"] == "02 - Space/Loose Space Note.md"
+    assert entries[-1]["to"] == "02 - Astronomy/Loose Space Note.md"
     assert not entries[-1].get("undone")
 
 
@@ -409,12 +409,12 @@ def test_undo_failed_journal_replace_keeps_journal(org_vault, moved, monkeypatch
         mp.setattr("os.replace", locked)
         mp.setattr("time.sleep", lambda s: None)
         with pytest.raises(PermissionError):
-            undo_move(org_vault, "02 - Space/Loose Space Note.md")
+            undo_move(org_vault, "02 - Astronomy/Loose Space Note.md")
     assert _journal_state(org_vault) == before
 
 
 def test_undo_success_marks_entry_undone_without_temp(org_vault, moved):
-    undo_move(org_vault, "02 - Space/Loose Space Note.md")
+    undo_move(org_vault, "02 - Astronomy/Loose Space Note.md")
     data, names = _journal_state(org_vault)
     assert json.loads(data.decode().splitlines()[-1])["undone"] is True
     assert not [n for n in names if n.endswith(".tmp-write")]
@@ -466,9 +466,9 @@ def test_torn_journal_line_does_not_block_undo(org_vault):
     record_move(org_vault, record, share=0.9, neighbors=[])
     with journal_path(org_vault).open("ab") as f:
         f.write(b'{"ts": "2026-11-16 02:00:00", "from": "x.md", "to')  # killed mid-append
-    record = move_note(org_vault, "02 - Space/SmallSat.md", "SmallSat.md")
+    record = move_note(org_vault, "02 - Astronomy/Star Party.md", "Star Party.md")
     record_move(org_vault, record, share=0.9, neighbors=[])
-    assert undo_move(org_vault, "SmallSat.md")["restored"] == "02 - Space/SmallSat.md"
+    assert undo_move(org_vault, "Star Party.md")["restored"] == "02 - Astronomy/Star Party.md"
     assert undo_move(org_vault, FILED)["restored"] == LOOSE
 
 
@@ -514,7 +514,7 @@ class CountingEmbedder(ClusterEmbedder):
 
 
 LOOSE = "Loose Space Note.md"
-FILED = "02 - Space/Loose Space Note.md"
+FILED = "02 - Astronomy/Loose Space Note.md"
 
 
 def _fallback_cache(vault):
@@ -527,7 +527,7 @@ def _fallback_cache(vault):
 def _search(vault, embedder):
     from tesseract_mcp.hybrid import hybrid_search
     return [h.path for h in hybrid_search(
-        vault, indexer.state_dir(vault.root), embedder, "orbital telemetry")]
+        vault, indexer.state_dir(vault.root), embedder, "orbital eyepiece")]
 
 
 def _warm(vault):
@@ -537,7 +537,7 @@ def _warm(vault):
 
 
 def _note_text_embedded(embedder):
-    return "space orbital telemetry note\n" in embedder.embedded
+    return "space orbital eyepiece note\n" in embedder.embedded
 
 
 def test_move_carries_vector_instead_of_reembedding(org_vault):
@@ -609,7 +609,7 @@ def _graph_vault(org_vault):
     (org_vault.root / "Claude" / "Graph" / "Topics" / "Space.md").write_text(
         "# Space\n\nspace stuff\n\n## Mentions\n\n"
         "- [[Loose Space Note|Loose]] — e\n"
-        "- [[02 - Space/NASA JPL|NASA]] — e\n", encoding="utf-8")
+        "- [[02 - Astronomy/Observatory Log|Observatory]] — e\n", encoding="utf-8")
     cache.rebuild(org_vault, indexer.db_path(org_vault.root))
 
 
@@ -621,11 +621,11 @@ def test_related_notes_follow_undo_without_manual_rebuild(org_vault):
     record_move(org_vault, record, share=0.9, neighbors=[])
     cache.rebuild(org_vault, db)  # what run_sweep does
     got = [r["path"] for r in cache.related_notes(
-        db, org_vault, "02 - Space/NASA JPL.md")]
+        db, org_vault, "02 - Astronomy/Observatory Log.md")]
     assert got == [FILED]
     undo_move(org_vault, FILED)
     got = [r["path"] for r in cache.related_notes(
-        db, org_vault, "02 - Space/NASA JPL.md")]
+        db, org_vault, "02 - Astronomy/Observatory Log.md")]
     assert got == [LOOSE]
 
 
@@ -808,15 +808,15 @@ def test_stale_days_is_thirty():
 
 def test_block_round_trips_every_field():
     entries = [
-        {"path": "A; proposed x.md", "suggested": "02 - Space", "share": 0.55,
+        {"path": "A; proposed x.md", "suggested": "02 - Astronomy", "share": 0.55,
          "reason": "duplicate stem — bare links; would become ambiguous",
          "proposed": "2026-01-01", "stale_since": "2026-01-31",
          "state": "needs-resolution", "ticked": False},
-        {"path": "B.md", "suggested": "05 - Cooking", "share": 0.0,
-         "reason": "linked from sheet rows: Jobs/a.md, Jobs/b.md",
+        {"path": "B.md", "suggested": "05 - Baking", "share": 0.0,
+         "reason": "linked from sheet rows: Books/a.md, Books/b.md",
          "proposed": "2026-01-02", "stale_since": None,
          "state": "pending", "ticked": False},
-        {"path": "C.md", "suggested": "02 - Space", "share": 0.667,
+        {"path": "C.md", "suggested": "02 - Astronomy", "share": 0.667,
          "reason": "low confidence", "proposed": "2026-01-03",
          "stale_since": None, "state": "dismissed", "ticked": False},
     ]
@@ -869,7 +869,7 @@ def test_dismissed_pair_is_not_moved_when_the_vote_turns_confident(prop_vault):
     prop_vault.write(ORGANIZER_NOTE, note.replace(
         f"- [ ] `{FUSION}`", f"- [x] `{FUSION}`"), overwrite=True)
     # the note now votes for the folder the owner turned down
-    (prop_vault.root / FUSION).write_text("space orbital telemetry note\n",
+    (prop_vault.root / FUSION).write_text("space orbital eyepiece note\n",
                                           encoding="utf-8")
     for day in (1, 2):
         report = _sweep(prop_vault, day)
@@ -885,7 +885,7 @@ def test_capped_move_keeps_its_stored_proposal(prop_vault):
     _sweep(prop_vault, 0, max_moves=0)
     assert len(_section(prop_vault.read(ORGANIZER_NOTE), "Pending")) == 1
     # the vote now clears the threshold, but a cap holds the move back
-    (prop_vault.root / FUSION).write_text("space orbital telemetry note\n",
+    (prop_vault.root / FUSION).write_text("space orbital eyepiece note\n",
                                           encoding="utf-8")
     report = _sweep(prop_vault, 1, max_moves=0)
     text = prop_vault.read(ORGANIZER_NOTE)
@@ -916,10 +916,10 @@ def test_box_ticked_during_a_sweep_is_kept(prop_vault, monkeypatch):
 @pytest.mark.parametrize(
     "damage", ["bad-date", "lost-end-marker", "lost-start-marker", "unreadable-line"])
 def test_damaged_block_fails_before_any_move(prop_vault, damage):
-    line = (f"- [ ] `{FUSION}` → **02 - Space** (share 0.6; low confidence; "
+    line = (f"- [ ] `{FUSION}` → **02 - Astronomy** (share 0.6; low confidence; "
             f"proposed {'2026-02-30' if damage == 'bad-date' else '2026-01-01'})")
     if damage == "unreadable-line":
-        line = f"- [ ] {FUSION} to 02 - Space, maybe"
+        line = f"- [ ] {FUSION} to 02 - Astronomy, maybe"
     start = "" if damage == "lost-start-marker" else BLOCK_START
     end = "" if damage == "lost-end-marker" else "<!-- tesseract:proposals:end -->\n"
     prop_vault.write(ORGANIZER_NOTE, "# Organizer\n\n" + start
@@ -957,7 +957,7 @@ def test_pending_turns_stale_at_threshold_and_logs_once(prop_vault):
 def test_stale_note_filed_by_owner_leaves_as_applied(prop_vault):
     _sweep(prop_vault, 0)
     _sweep(prop_vault, PROPOSAL_STALE_DAYS)
-    move_note(prop_vault, FUSION, f"02 - Space/{FUSION}")
+    move_note(prop_vault, FUSION, f"02 - Astronomy/{FUSION}")
     _sweep(prop_vault, PROPOSAL_STALE_DAYS + 1)
     text = prop_vault.read(ORGANIZER_NOTE)
     assert _section(text, "Needs resolution") == []
@@ -986,7 +986,7 @@ def test_pending_note_gone_or_pinned_is_withdrawn_never_stale(prop_vault, how):
 
 def test_synced_stale_item_is_reported_without_any_write(prop_vault):
     """A machine that never ran an applying sweep still sees the item."""
-    line = (f"- [ ] `{FUSION}` → **02 - Space** (share 0.6; low confidence; "
+    line = (f"- [ ] `{FUSION}` → **02 - Astronomy** (share 0.6; low confidence; "
             f"proposed 2026-01-01; stale since 2026-01-31)")
     prop_vault.write(
         ORGANIZER_NOTE,
@@ -1012,7 +1012,7 @@ def test_synced_stale_item_is_reported_without_any_write(prop_vault):
 def test_old_proposal_sections_stay_byte_identical_and_block_added_once(prop_vault):
     old = ("# Organizer\n\nAutonomous move log and proposals.\n\n## Log\n"
            + "".join(f"\n### Proposals 2025-12-0{i}\n"
-                     f"- `Old {i}.md` → **02 - Space** (share 0.5; low confidence)\n"
+                     f"- `Old {i}.md` → **02 - Astronomy** (share 0.5; low confidence)\n"
                      for i in (1, 2, 3)))
     prop_vault.write(ORGANIZER_NOTE, old, overwrite=True)
     _sweep(prop_vault, 0, max_moves=0)
@@ -1035,3 +1035,20 @@ def test_agent_apply_with_unchanged_proposals_writes_nothing(
     assert result["moved"] == []
     assert org_vault.read(ORGANIZER_NOTE) == first
     assert note_path.stat().st_mtime_ns == stamp
+
+
+def test_sweep_skips_a_symlinked_folder_that_leads_into_a_dot_folder(org_vault, tmp_path_factory):
+    hidden = org_vault.root / ".hiddenstuff"
+    hidden.mkdir()
+    (hidden / "h.md").write_text("space secret\n", encoding="utf-8")
+    outside = tmp_path_factory.mktemp("outside")
+    try:
+        (org_vault.root / "visible-link").symlink_to(hidden, target_is_directory=True)
+        (org_vault.root / "outside-link").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    assert "visible-link" not in discover_taxonomy(org_vault)
+    assert "outside-link" not in discover_taxonomy(org_vault)
+    report = run_sweep(org_vault, ClusterEmbedder(), apply=False)
+    moves = {m["from"]: m["to_folder"] for m in report["moved"]}
+    assert moves.get("Loose Space Note.md") == "02 - Astronomy"

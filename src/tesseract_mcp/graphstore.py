@@ -32,7 +32,7 @@ MENTIONS_HEADER = "## Mentions"
 RELATIONS_HEADER = "## Relations"
 REDIRECT_MAX_DEPTH = 5
 
-# Mentions are path-qualified: - [[Projects/Sentinel ESG|Sentinel ESG]] — evidence
+# Mentions are path-qualified: - [[Projects/Example Pipeline|Example Pipeline]] — evidence
 # group 1 = full vault-relative path (no .md); group 2 = evidence (optional)
 # Note names may contain "]" ("Acme - [2027] Software Engineer"), so the
 # target runs to the last "|" and the alias is matched lazily up to the "]]"
@@ -47,9 +47,16 @@ MENTION_LINE = re.compile(r"^- \[\[([^|]+)\|.+?\]\](?:\s+[—-]\s+(.*))?$")
 RELATION_LINE = re.compile(r"^- (\w+) \[\[([^\]|]+)\|[^\]]+\]\]$")
 
 
+def find_header(text: str, header: str) -> int:
+    """Where `header` stands as a line of its own, or -1. A `## Mentions`
+    inside a name, alias or summary is not the section."""
+    m = re.search(rf"^{re.escape(header)}[ \t]*$", text, re.M)
+    return m.start() if m else -1
+
+
 def section(text: str, header: str) -> str:
     """The slice of `text` from `header` up to the next `## ` heading."""
-    start = text.find(header)
+    start = find_header(text, header)
     if start == -1:
         return ""
     nxt = text.find("\n## ", start + len(header))
@@ -65,7 +72,7 @@ def entity_summary(text: str) -> str:
     """Body text between the `# name` H1 and `## Mentions` — the note
     template writes the entity summary there (not frontmatter)."""
     body = body_text(text)
-    cut = body.find(MENTIONS_HEADER)
+    cut = find_header(body, MENTIONS_HEADER)
     if cut != -1:
         body = body[:cut]
     lines = [l for l in body.splitlines() if not l.startswith("# ")]
@@ -148,6 +155,29 @@ def _note_template(ent: dict, now: datetime) -> str:
 class GraphStore:
     def __init__(self, vault: Vault):
         self.vault = vault
+        self._names: dict[str, set[str]] | None = None
+
+    def _name_index(self) -> dict[str, set[str]]:
+        """Case-folded entity names and aliases -> the entity notes that carry
+        them, read once per store and kept current by this store's writes."""
+        if self._names is None:
+            self._names = {}
+            for folder in TYPE_FOLDERS.values():
+                d = self.vault.resolve(f"{GRAPH_ROOT}/{folder}")
+                for p in sorted(d.glob("*.md")) if d.is_dir() else ():
+                    if p.name.startswith("."):
+                        continue
+                    meta = parse_frontmatter(p.read_text(encoding="utf-8", errors="ignore"))
+                    self._remember(f"{GRAPH_ROOT}/{folder}/{p.name}",
+                                   [p.stem, *as_str_list(meta.get("aliases"))])
+        return self._names
+
+    def _remember(self, rel: str, names: list[str]) -> None:
+        if self._names is None:
+            return  # built from disk on first use
+        for n in names:
+            for key in {str(n).casefold(), safe_filename(str(n)).casefold()}:
+                self._names.setdefault(key, set()).add(rel)
 
     def find_entity_note(self, etype: str, name: str) -> str | None:
         folder = self.vault.resolve(f"{GRAPH_ROOT}/{TYPE_FOLDERS[etype]}")
@@ -155,6 +185,8 @@ class GraphStore:
             return None
         needle = name.casefold()
         for p in sorted(folder.glob("*.md")):
+            if p.name.startswith("."):
+                continue  # a legacy dot-named note: Vault refuses it
             meta = parse_frontmatter(p.read_text(encoding="utf-8", errors="ignore"))
             aliases = as_str_list(meta.get("aliases"))
             if (p.stem.casefold() != needle
@@ -174,12 +206,26 @@ class GraphStore:
         rel, _created = self.upsert_entity_ex(ent, now=now)
         return rel
 
+    def _drop_foreign_aliases(self, own_rel: str, aliases: list[str]) -> list[str]:
+        """Aliases minus those that already name another entity, by its note
+        name or one of its aliases, case-folded: a model reply must not make
+        an existing person or organisation an alias of this entity. An alias
+        for something that has no entity note yet cannot be told apart from
+        a real alias, so it is kept."""
+        idx = self._name_index()
+        return [a for a in aliases
+                if not ((idx.get(a.casefold(), set())
+                         | idx.get(safe_filename(a).casefold(), set())) - {own_rel})]
+
     def upsert_entity_ex(self, ent: dict, now: datetime | None = None) -> tuple[str, bool]:
         now = now or datetime.now()
         existing = self.find_entity_note(ent["type"], ent["name"])
         if existing is None:
             rel = entity_rel_path(ent["type"], ent["name"])
+            ent = {**ent, "aliases": self._drop_foreign_aliases(
+                rel, list(ent.get("aliases") or []))}
             self.vault.write(rel, _note_template(ent, now))
+            self._remember(rel, [ent["name"], *ent["aliases"]])
             return rel, True
         # merge new aliases (and a colliding display name) into frontmatter
         meta = parse_frontmatter(self.vault.read(existing))
@@ -198,18 +244,19 @@ class GraphStore:
         # the note's canonical name is its H1; a differing incoming name is a
         # safe_filename collision we must not silently drop — record it as alias
         note_name = existing.rsplit("/", 1)[-1][:-3]
-        candidates = list(ent.get("aliases") or [])
+        candidates = self._drop_foreign_aliases(existing, list(ent.get("aliases") or []))
         if ent["name"].casefold() != note_name.casefold():
             candidates.append(ent["name"])
         merge_aliases(self.vault, existing, candidates)
+        self._remember(existing, candidates)
         return existing, False
 
     def _insert_line(self, rel: str, header: str, line: str, already: str) -> bool:
         text = self.vault.read(rel)
-        start = text.find(header)
+        start = find_header(text, header)
         if start == -1:  # section missing (human deleted it) — recreate at end
             text = text.rstrip() + f"\n\n{header}\n"
-            start = text.find(header)
+            start = find_header(text, header)
         next_header = text.find("\n## ", start + len(header))
         current = text[start : next_header if next_header != -1 else len(text)]
         if already in current:

@@ -1,5 +1,5 @@
 # Golden queries for the fixture corpus in evals/vault/.
-# Schema: docs/superpowers/specs/2026-07-10-search-eval-harness-design.md
+# Schema: evals/README.md, "Query schema".
 - id: kw-inverter
   query: inverter sizing
   expect: [Projects/Solar Balcony.md]

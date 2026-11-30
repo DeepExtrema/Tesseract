@@ -18,7 +18,8 @@ _WHITESPACE = re.compile(r"\s+")
 
 def safe_filename(title: str) -> str:
     cleaned = _ILLEGAL.sub("", title)
-    cleaned = _WHITESPACE.sub(" ", cleaned).strip()
+    # Leading dots would make a hidden file, which the vault refuses to write.
+    cleaned = _WHITESPACE.sub(" ", cleaned).strip().lstrip(".").strip()
     return cleaned or "untitled"
 
 
@@ -62,6 +63,10 @@ def log_session(
     origin: str | None = None,
 ) -> str:
     now = now or datetime.now()
+    # One line each: a newline here would otherwise plant extra lines (fake
+    # tasks, headings) in Claude/Index.md and in the note's frontmatter.
+    project = " ".join(project.split())
+    title = " ".join(title.split())
     base = f"{now:%Y-%m-%d} {safe_filename(title)}"
     stem, n = base, 2
     while True:

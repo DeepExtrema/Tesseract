@@ -14,7 +14,7 @@ from .frontmatter import (  # noqa: F401
     is_superseded,
     parse_frontmatter,
 )
-from .vault import Vault
+from .vault import Vault, is_hidden, note_inside
 
 # Named only for documentation and tests; the rule below is the whole class,
 # not this list.
@@ -29,7 +29,7 @@ def is_skipped(rel_parts: Sequence[str]) -> bool:
     dot-directory leak into search, embeddings, tasks, the graph and the mover
     at once, so the whole class is hidden instead of named cases.
     """
-    return any(part.startswith(".") for part in rel_parts)
+    return is_hidden(rel_parts)
 
 
 @dataclass
@@ -42,11 +42,14 @@ def iter_note_files(
     vault: Vault, folder: str | None = None
 ) -> Iterator[tuple[Path, str]]:
     """(absolute path, vault-relative path) for every .md note under
-    `folder` (default: the whole vault), skipping dot-entries (is_skipped)."""
+    `folder` (default: the whole vault), skipping dot-entries (is_skipped)
+    and symlinked notes whose target is outside the vault or hidden."""
     base = vault.resolve(folder) if folder else vault.root
     for path in sorted(base.rglob("*.md")):
         rel_parts = path.relative_to(vault.root).parts
         if is_skipped(rel_parts):
+            continue
+        if path.is_symlink() and not note_inside(vault.root, path):
             continue
         yield path, "/".join(rel_parts)
 

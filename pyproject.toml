@@ -7,10 +7,13 @@ license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
 dependencies = [
-    # <2: mcp 2.0 removed mcp.server.fastmcp, the API server.py is built on
-    "mcp>=1.2.0,<2",
+    # <2: mcp 2.0 removed mcp.server.fastmcp, the API server.py is built on.
+    # Floors are the first releases without known advisories: mcp 1.30.0
+    # (PYSEC-2026-1616..1618, -3482, -3483 and five later GHSAs), and
+    # sentence-transformers 5.6.0 (PYSEC-2026-4164).
+    "mcp>=1.30.0,<2",
     "pyyaml>=6.0",
-    "sentence-transformers>=3.0.0",
+    "sentence-transformers>=5.6.0",
     "numpy>=1.26.0",
 ]
 
@@ -31,6 +34,26 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tesseract_mcp"]
+
+# Explicit list: the source archive ships the package, its tests, what an
+# install reads at run time, the scripts and the guides the README points to,
+# never docs/assets, evals/, server/ or agent files.
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src",
+    "tests",
+    "vault",
+    "vault-template",
+    "skills",
+    "scripts",
+    "docs/AGENT_INSTALL.md",
+    "docs/ARCHITECTURE.md",
+    "docs/PLUGIN_LOCK.md",
+    "mcp-servers.json",
+    "LICENSE",
+    "README.md",
+    "pyproject.toml",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

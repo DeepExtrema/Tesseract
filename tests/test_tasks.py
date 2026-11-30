@@ -43,9 +43,9 @@ def test_list_tasks_skips_managed_blocks(vault):
     vault.write("Claude/Organizer.md", (
         "# Organizer\n\n- [ ] a real task\n"
         "<!-- tesseract:proposals:start -->\n#### Pending\n"
-        "- [ ] `A.md` → **02 - Space** (share 0.6; low confidence; proposed 2026-01-01)\n"
+        "- [ ] `A.md` → **02 - Astronomy** (share 0.6; low confidence; proposed 2026-01-01)\n"
         "#### Dismissed\n"
-        "- [x] `B.md` → **02 - Space** (share 0.6; low confidence; proposed 2026-01-01)\n"
+        "- [x] `B.md` → **02 - Astronomy** (share 0.6; low confidence; proposed 2026-01-01)\n"
         "<!-- tesseract:proposals:end -->\n- [ ] another real task\n"))
     got = tasks.list_tasks(vault, include_done=True, folder="Claude")
     assert [t["text"] for t in got if t["path"] == "Claude/Organizer.md"] == [

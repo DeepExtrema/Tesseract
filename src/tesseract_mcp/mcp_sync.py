@@ -4,6 +4,8 @@ Claude Code's user-scope config (~/.claude.json).
 
 Additive only: existing mcpServers entries are NEVER modified or removed.
 Drift and extras are reported with remediation commands for the human.
+Entries marked "optional" in the manifest are listed but registered only
+with --with-optional.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ class ServerSpec:
     args: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
     why: str = ""
+    optional: bool = False
 
 
 def load_manifest(path: Path) -> list[ServerSpec]:
@@ -56,6 +59,7 @@ def load_manifest(path: Path) -> list[ServerSpec]:
             args=list(raw.get("args", [])),
             env=dict(raw.get("env", {})),
             why=raw.get("why", ""),
+            optional=bool(raw.get("optional", False)),
         ))
     return specs
 
@@ -179,21 +183,28 @@ def _format_command(argv: list[str]) -> str:
     return platforms.current.quote_command(argv)
 
 
-def _remediation(name: str) -> str:
+def _remediation(name: str, optional: bool = False) -> str:
+    rerun = "re-run this sync with --with-optional" if optional else "re-run this sync"
     return (f"  to fix drift manually: claude mcp remove --scope user {name} "
-            f"&& re-run this sync")
+            f"&& {rerun}")
 
 
 def run_sync(manifest_path: Path, config_path: Path, repo_root: Path,
              vault: str | None, check_only: bool,
-             runner=subprocess.run, which=shutil.which) -> int:
+             runner=subprocess.run, which=shutil.which,
+             include_optional: bool = False) -> int:
     try:
         config_servers = read_config(config_path)
     except ConfigParseError as e:
         print(f"ABORT (nothing changed): {e}")
         return 2
     try:
-        specs = [resolve(s, repo_root, vault) for s in load_manifest(manifest_path)]
+        manifest = load_manifest(manifest_path)
+        # An optional server the user already registered is still checked
+        # for drift; one they never added is only listed.
+        skipped = [s for s in manifest if s.optional and not include_optional
+                   and s.name not in config_servers]
+        specs = [resolve(s, repo_root, vault) for s in manifest if s not in skipped]
     except (ManifestSpecError, MissingVaultError) as e:
         print(f"ABORT (nothing changed): {e}")
         return 2
@@ -201,12 +212,16 @@ def run_sync(manifest_path: Path, config_path: Path, repo_root: Path,
     result = classify(specs, config_servers)
     for name in result.present:
         print(f"present : {name}")
+    optional_names = {s.name for s in manifest if s.optional}
     for name, diff in result.drifted:
-        print(f"DRIFTED : {name} — {diff}\n{_remediation(name)}")
+        print(f"DRIFTED : {name} — {diff}\n{_remediation(name, name in optional_names)}")
     for name in result.extras:
         print(f"extra   : {name} (not in manifest; left alone)")
     for spec in result.missing:
         print(f"MISSING : {spec.name} — {spec.why}")
+    for spec in skipped:
+        print(f"optional: {spec.name} — {spec.why} "
+              "(not registered; add with --with-optional)")
 
     if check_only:
         return 1 if (result.missing or result.drifted) else 0
@@ -249,6 +264,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--vault", default=os.environ.get("TESSERACT_VAULT_PATH"),
                         help="vault path for {VAULT}/{STATE} (default: TESSERACT_VAULT_PATH env)")
     parser.add_argument("--manifest", default=str(repo_root / "mcp-servers.json"))
+    parser.add_argument("--with-optional", action="store_true",
+                        help="also register the manifest's optional servers "
+                             "(fetch, arxiv); read their 'why' first")
     parser.add_argument("--config", default=str(Path.home() / ".claude.json"))
     args = parser.parse_args(argv)
     if not Path(args.manifest).is_file():
@@ -257,7 +275,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"manifest not found at {args.manifest} — pass --manifest "
                      "pointing at your checkout's mcp-servers.json")
     return run_sync(Path(args.manifest), Path(args.config), repo_root,
-                    args.vault, check_only=args.check)
+                    args.vault, check_only=args.check,
+                    include_optional=args.with_optional)
 
 
 if __name__ == "__main__":

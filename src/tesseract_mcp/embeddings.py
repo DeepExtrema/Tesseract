@@ -32,17 +32,35 @@ from .vault import Vault
 
 STORE_FILE = "note_vectors.npz"
 LEGACY_JSON_FILE = "fallback_embeddings.json"
+# The model's commit on the Hugging Face hub. A pinned revision cannot change
+# under us, and once its snapshot is cached the model loads with no network.
+MODEL_REVISION = "3edf6d7de0faa426b09780416fe61009f26ae589"
 
 
 class Embedder(Protocol):
     def embed_batch(self, texts: list[str]) -> list[list[float]]: ...
 
 
+def model_is_cached(model_key: str, revision: str) -> bool:
+    """Whether the hub cache already holds this revision's snapshot."""
+    from huggingface_hub import snapshot_download
+
+    try:
+        snapshot_download(model_key, revision=revision, local_files_only=True)
+    except Exception:  # noqa: BLE001 — any miss means "download it"
+        return False
+    return True
+
+
 class SentenceTransformerEmbedder:
     def __init__(self, model_key: str = sc_adapter.MODEL_KEY):
         from sentence_transformers import SentenceTransformer
 
-        self._model = SentenceTransformer(model_key)
+        revision = MODEL_REVISION if model_key == sc_adapter.MODEL_KEY else None
+        self._model = SentenceTransformer(
+            model_key, revision=revision,
+            local_files_only=revision is not None and model_is_cached(model_key, revision),
+        )
 
     def embed_batch(self, texts: list[str]) -> list[list[float]]:
         return self._model.encode(texts).tolist()

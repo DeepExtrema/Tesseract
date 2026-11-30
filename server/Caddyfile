@@ -1,3 +1,8 @@
 {$DOMAIN:localhost} {
+	# CouchDB server-admin endpoints and the Fauxton admin UI. Devices sync
+	# with a database-only account, which CouchDB refuses on these paths
+	# anyway; the server admin reaches them from the VM (see DEPLOY.md).
+	@admin path /_utils /_utils/* /_node /_node/* /_config /_config/* /_all_dbs /_all_dbs/*
+	respond @admin 403
 	reverse_proxy couchdb:5984
 }

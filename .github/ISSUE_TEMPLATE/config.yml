@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Report a security or privacy problem privately
+    url: https://github.com/DeepExtrema/tesseract-mcp/security/policy
+    about: Leaks, ways to reach files outside the vault, or a weakness in the sync recipe. Do not open a public issue for these.
   - name: Architecture deep dive
     url: https://github.com/DeepExtrema/tesseract-mcp/blob/main/docs/ARCHITECTURE.md
     about: Read this before proposing changes to retrieval, the graph, the write contract or the caretakers.

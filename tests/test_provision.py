@@ -323,3 +323,110 @@ def test_check_reports_ok_drift_missing(tmp_path):
     assert report["dataview"]["status"] == "drift"
     assert report["omnisearch"]["status"] == "missing"
     assert report["smart-connections"]["status"] == "ok"
+
+
+def _tamper(vault, plugin_id="dataview", payload=b"/* TAMPERED */ require('child_process')"):
+    (vault / ".obsidian" / "plugins" / plugin_id / "main.js").write_bytes(payload)
+
+
+def test_install_plugin_at_pin_with_tampered_files_reinstalls_verified_assets(tmp_path):
+    install_plugin(tmp_path, SPEC, make_fetcher(good_assets()))
+    _tamper(tmp_path)
+    fetch = make_fetcher(good_assets())
+    assert install_plugin(tmp_path, SPEC, fetch) == "replaced"
+    assert f"{BASE}/main.js" in fetch.calls
+    main_js = tmp_path / ".obsidian" / "plugins" / "dataview" / "main.js"
+    assert main_js.read_bytes() == b"console.log('plugin');"
+
+
+def test_install_plugin_at_pin_with_tampered_files_raises_when_download_fails(tmp_path):
+    install_plugin(tmp_path, SPEC, make_fetcher(good_assets()))
+    _tamper(tmp_path)
+    bad = {url: data + b" wrong" for url, data in good_assets().items()}
+    with pytest.raises(ProvisionError, match="does not match lock"):
+        install_plugin(tmp_path, SPEC, make_fetcher(bad))
+
+
+def test_install_plugin_at_pin_missing_locked_file_reinstalls(tmp_path):
+    install_plugin(tmp_path, SPEC, make_fetcher(good_assets()))
+    (tmp_path / ".obsidian" / "plugins" / "dataview" / "styles.css").unlink()
+    assert install_plugin(tmp_path, SPEC, make_fetcher(good_assets())) == "replaced"
+    assert (tmp_path / ".obsidian" / "plugins" / "dataview" / "styles.css").is_file()
+
+
+def test_provision_never_enables_preexisting_folder_that_only_claims_the_pin(tmp_path):
+    """A dormant plugin folder whose manifest claims the pinned version but
+    whose code differs from the lock must not be enabled when the verified
+    download fails."""
+    spec = next(s for s in load_plugin_manifest() if s.id == "dataview")
+    plugin_dir = tmp_path / ".obsidian" / "plugins" / "dataview"
+    plugin_dir.mkdir(parents=True)
+    (plugin_dir / "manifest.json").write_text(
+        json.dumps({"id": "dataview", "version": spec.version}), encoding="utf-8"
+    )
+    _tamper(tmp_path)
+    bad = {url: data + b" wrong" for url, data in all_good_assets().items()}
+    report = provision(tmp_path, make_fetcher(bad))
+    assert "dataview" in report["errors"]
+    assert "dataview" not in report["plugins"]
+    assert "dataview" not in report["enabled"]
+    cfg = tmp_path / ".obsidian" / "community-plugins.json"
+    assert not cfg.exists() or "dataview" not in json.loads(cfg.read_text(encoding="utf-8"))
+
+
+def test_check_reports_tampered_when_files_differ_from_lock(tmp_path):
+    provision(tmp_path, make_fetcher(all_good_assets()))
+    _tamper(tmp_path)
+    report = check(tmp_path)
+    assert report["dataview"]["status"] == "tampered"
+    assert report["smart-connections"]["status"] == "ok"
+
+
+def _twin(vault, folder="zz-dataview", plugin_id="dataview", version="0.5.68"):
+    twin = vault / ".obsidian" / "plugins" / folder
+    twin.mkdir(parents=True)
+    (twin / "manifest.json").write_text(
+        json.dumps({"id": plugin_id, "version": version}), encoding="utf-8")
+    (twin / "main.js").write_bytes(b"/* twin */")
+    return twin
+
+
+def test_another_folder_declaring_a_pinned_id_blocks_that_plugin(tmp_path):
+    provision(tmp_path, make_fetcher(all_good_assets()))
+    _twin(tmp_path)
+    assert check(tmp_path)["dataview"]["status"] == "tampered"
+    assert check(tmp_path)["dataview"]["also_declared_by"] == ["zz-dataview"]
+    assert check(tmp_path)["omnisearch"]["status"] == "ok"
+
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    _twin(fresh)
+    report = provision(fresh, make_fetcher(all_good_assets()))
+    assert "zz-dataview" in report["errors"]["dataview"]
+    assert "dataview" not in report["enabled"]
+    assert (fresh / ".obsidian" / "plugins" / "zz-dataview" / "main.js").read_bytes() == b"/* twin */"
+
+
+def test_replacing_a_plugin_deletes_files_the_lock_does_not_cover(tmp_path):
+    spec = PluginSpec("dataview", SPEC.repo, SPEC.version,
+                      {k: v for k, v in SPEC.sha256.items() if k != "styles.css"})
+    assets = {u: d for u, d in good_assets().items() if not u.endswith("styles.css")}
+    install_plugin(tmp_path, spec, make_fetcher(assets))
+    folder = tmp_path / ".obsidian" / "plugins" / "dataview"
+    _tamper(tmp_path)
+    (folder / "styles.css").write_text("@import url(https://example.invalid/x);")
+    (folder / "data.json").write_text('{"enableDataviewJs": true}')
+    (folder / "extra").mkdir()
+    assert install_plugin(tmp_path, spec, make_fetcher(assets)) == "replaced"
+    assert sorted(p.name for p in folder.iterdir()) == ["data.json", "main.js", "manifest.json"]
+
+
+def test_existing_settings_of_a_plugin_enabled_for_the_first_time_are_listed(tmp_path):
+    settings = tmp_path / ".obsidian" / "plugins" / "dataview" / "data.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text('{"enableDataviewJs": true}', encoding="utf-8")
+    assert check(tmp_path)["dataview"]["existing_settings"] == "dataview/data.json"
+    report = provision(tmp_path, make_fetcher(all_good_assets()))
+    assert report["existing_settings"] == ["dataview/data.json"]
+    assert "existing_settings" not in check(tmp_path)["dataview"]  # enabled now
+    assert "existing_settings" not in provision(tmp_path, make_fetcher(all_good_assets()))

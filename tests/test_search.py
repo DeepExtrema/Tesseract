@@ -26,23 +26,23 @@ def test_iter_note_files_folder_scope(vault):
 
 def test_candidates_unfiltered_list_all_notes(vault):
     rels = _paths(iter_candidate_notes(vault))
-    assert "Projects/Sentinel ESG.md" in rels
+    assert "Projects/Harbor Ledger.md" in rels
     assert "Daily.md" in rels
 
 
 def test_candidates_tag_filter(vault):
-    got = _paths(iter_candidate_notes(vault, tags=["esg"]))
-    assert got == ["Projects/Sentinel ESG.md"]
+    got = _paths(iter_candidate_notes(vault, tags=["ops"]))
+    assert got == ["Projects/Harbor Ledger.md"]
 
 
 def test_candidates_tag_filter_case_insensitive(vault):
-    got = _paths(iter_candidate_notes(vault, tags=["ESG"]))
-    assert got == ["Projects/Sentinel ESG.md"]
+    got = _paths(iter_candidate_notes(vault, tags=["OPS"]))
+    assert got == ["Projects/Harbor Ledger.md"]
 
 
 def test_candidates_multi_tag_filter_requires_all(vault):
-    assert _paths(iter_candidate_notes(vault, tags=["esg", "project"]))
-    assert iter_candidate_notes(vault, tags=["esg", "nope"]) == []
+    assert _paths(iter_candidate_notes(vault, tags=["ops", "project"]))
+    assert iter_candidate_notes(vault, tags=["ops", "nope"]) == []
 
 
 def test_candidates_scalar_tag_frontmatter(vault, vault_dir):
@@ -81,12 +81,12 @@ def test_skips_every_dot_directory_not_only_known_names(vault, vault_dir):
     # rule is the whole dot-entry class now.
     backup = vault_dir / ".notes-backup-2026"
     backup.mkdir()
-    (backup / "Sentinel ESG.md").write_text(
-        "---\ntags: [project, esg]\n---\n\nESG incident ingestion pipeline copy.\n",
+    (backup / "Harbor Ledger.md").write_text(
+        "---\ntags: [project, ops]\n---\n\nOps incident ingestion pipeline copy.\n",
         encoding="utf-8",
     )
-    assert _paths(iter_candidate_notes(vault, tags=["esg"])) == [
-        "Projects/Sentinel ESG.md"
+    assert _paths(iter_candidate_notes(vault, tags=["ops"])) == [
+        "Projects/Harbor Ledger.md"
     ]
     assert not any(rel.startswith(".") for _p, rel in iter_note_files(vault))
 
@@ -106,7 +106,7 @@ def test_is_skipped_rule():
     assert is_skipped(("Claude", ".trash", "Note.md"))
     assert is_skipped((".smart-env", "x", "y.md"))
     assert is_skipped((".hidden note.md",))
-    assert not is_skipped(("Projects", "Sentinel ESG.md"))
+    assert not is_skipped(("Projects", "Harbor Ledger.md"))
     assert not is_skipped(("_Attachments", "img.png"))
     assert not is_skipped(("00 - Maps of Content", "Home.md"))
     assert not is_skipped(())

@@ -112,7 +112,8 @@ def test_folder_filters(vault, vault_dir):
     assert rels("Work/deep") == ["Work/deep/z.md"]
     assert rels("Nowhere") == []
     assert rels("Work/y.md") == []  # a file is not a folder
-    assert rels(".obsidian") == []
+    with pytest.raises(VaultError, match="hidden"):
+        rels(".obsidian")
     assert rels("") == rels(None)
     with pytest.raises(VaultError):
         rels("../outside")

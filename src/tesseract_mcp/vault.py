@@ -1,9 +1,16 @@
 """Filesystem access to the Obsidian vault with safety rules.
 
-Two rules are enforced in code, not by convention:
+These rules are enforced in code, not by convention:
 - No path may escape the vault root.
+- No path may name a hidden (dot) file or folder, before or after symlinks
+  are resolved: .obsidian/, .git/, .env and the like hold app settings,
+  plugin code and sync credentials, not notes. No flag lifts this.
 - Writes outside the Claude/ subtree require confirm_outside_claude=True,
   which callers may only pass when the user explicitly asked for the write.
+- Agent rule files (Claude/README.md, and CLAUDE.md, CLAUDE.local.md,
+  AGENTS.md, AGENTS.override.md and GEMINI.md at the vault root or directly
+  in Claude/) are never written through the vault; the installer creates
+  them and the human edits them. Claude/Decisions.md is append-only.
 """
 
 from __future__ import annotations
@@ -109,6 +116,47 @@ def _retry_locked(fn):
             time.sleep(0.2 * (attempt + 1))
 
 
+def is_hidden(rel_parts) -> bool:
+    """True when any vault-relative path component is a dot-entry (the
+    relative markers "." and ".." excepted)."""
+    return any(p.startswith(".") and p not in (".", "..") for p in rel_parts)
+
+
+def note_inside(root: Path, path: str | Path) -> bool:
+    """True when `path`, with symlinks resolved, is a non-hidden entry of the
+    vault at `root` (an already-resolved root). Walks use it to drop symlinked
+    notes whose target lies outside the vault or in a hidden folder."""
+    real = Path(path).resolve()
+    if real != root and not real.is_relative_to(root):
+        return False
+    return not is_hidden(real.relative_to(root).parts)
+
+
+# Agent rule files, by case-folded name: agents load these from the folder
+# they work in. Protected at the vault root and directly inside Claude/ only:
+# graph entity notes deeper down (Claude/Graph/Tools/Claude.md) are notes.
+RULE_FILE_NAMES = frozenset({
+    "claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md",
+})
+# The constitution onboard serves to every agent.
+CONSTITUTION = ("claude", "readme.md")
+# The decision log: agents add lines, never replace it.
+DECISIONS = ("claude", "decisions.md")
+
+
+def _rule_key(parts: tuple[str, ...]) -> tuple[str, ...]:
+    """Path components as Windows reads them: cut at the first ':' (an NTFS
+    stream suffix), trailing dots and spaces dropped, case-folded."""
+    return tuple(p.split(":", 1)[0].rstrip(". ").casefold() for p in parts)
+
+
+def is_rule_file(parts: tuple[str, ...]) -> bool:
+    key = _rule_key(parts)
+    return key == CONSTITUTION or (
+        len(key) in (1, 2) and key[-1] in RULE_FILE_NAMES
+        and (len(key) == 1 or key[0] == "claude"))
+
+
 class Vault:
     CLAUDE_DIR = "Claude"
 
@@ -118,9 +166,22 @@ class Vault:
             raise VaultError(f"Vault root does not exist: {self.root}")
 
     def resolve(self, relative: str) -> Path:
-        candidate = (self.root / relative).resolve()
+        joined = self.root / relative
+        candidate = joined.resolve()
         if candidate != self.root and not candidate.is_relative_to(self.root):
             raise VaultError(f"Path escapes the vault: {relative}")
+        # Check the path as written too: a dot-folder that is itself a
+        # symlink to a plain folder must not become a way in.
+        lexical = Path(os.path.normpath(joined))
+        if is_hidden(candidate.relative_to(self.root).parts) or (
+            lexical.is_relative_to(self.root)
+            and is_hidden(lexical.relative_to(self.root).parts)
+        ):
+            raise VaultError(
+                f"'{relative}' is a hidden (dot) file or folder. Those hold app "
+                "settings, plugin code and sync credentials, not notes; the "
+                "vault never reads or writes them."
+            )
         return candidate
 
     def in_claude(self, relative: str) -> bool:
@@ -140,7 +201,26 @@ class Vault:
         # (or Obsidian/LiveSync holds it) fails briefly with PermissionError.
         return _retry_locked(lambda: path.read_text(encoding="utf-8"))
 
+    def _vault_parts(self, relative: str) -> list[tuple[str, ...]]:
+        """The path's components as resolved and as written."""
+        out = [self.resolve(relative).relative_to(self.root).parts]
+        lexical = Path(os.path.normpath(self.root / relative))
+        if lexical.is_relative_to(self.root):
+            out.append(lexical.relative_to(self.root).parts)
+        return out
+
     def _check_write_allowed(self, relative: str, confirm_outside_claude: bool) -> None:
+        parts = self._vault_parts(relative)
+        if any(is_rule_file(p) for p in parts):
+            raise VaultError(
+                f"'{relative}' holds agent rules and is read-only through the "
+                "MCP tools. Ask the human to edit it."
+            )
+        if any(p and p[-1] != p[-1].rstrip(". ") for p in parts):
+            raise VaultError(
+                f"'{relative}' ends in a dot or a space. Windows drops those, so "
+                "the name would stand for another file; choose a plain name."
+            )
         if not self.in_claude(relative) and not confirm_outside_claude:
             raise VaultError(
                 f"'{relative}' is outside Claude/. Pass confirm_outside_claude=True "
@@ -159,6 +239,11 @@ class Vault:
         self._check_write_allowed(relative, confirm_outside_claude)
         if path.is_dir():
             raise VaultError(f"'{relative}' is a directory, not a note.")
+        if overwrite and any(_rule_key(p) == DECISIONS for p in self._vault_parts(relative)):
+            raise VaultError(
+                f"'{relative}' is the append-only decision log: add a line with "
+                "append, never replace it."
+            )
         if path.exists() and not overwrite:
             raise _exists_error(relative)
         path.parent.mkdir(parents=True, exist_ok=True)

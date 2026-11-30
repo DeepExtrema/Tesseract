@@ -2,8 +2,7 @@
 
 A folder outside Claude/ becomes an agent-writable sheet iff the human
 places a _schema.md in it; sheet_upsert is the only agent write path and
-every write is validated. Spec:
-docs/superpowers/specs/2026-07-11-structured-sheets-design.md
+every write is validated.
 """
 
 from __future__ import annotations
@@ -12,18 +11,24 @@ import argparse
 import json
 import re
 import sys
+import time
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import yaml
 
+from .indexer import state_dir
+from .locking import LockBusy, caretaker_lock
 from .notes import agent_name
 from .search import is_skipped, parse_frontmatter
-from .vault import NoteExists, Vault, _retry_locked
+from .vault import NoteExists, Vault, _retry_locked, note_inside
 
 SCHEMA_FILE = "_schema.md"
 STANDARD_COLUMNS = {"created", "agent", "project", "tags"}
+# How long a row update waits for the caretaker lock. Other row updates hold
+# it for milliseconds; a Librarian sweep holds it far longer and wins.
+ROW_LOCK_WAIT_S = 2.0
 COLUMN_TYPES = {"string", "enum", "date", "bool", "url", "number"}
 
 _WS = re.compile(r"\s+")
@@ -243,8 +248,10 @@ def iter_rows(vault: Vault, schema: Schema) -> list[tuple[str, dict]]:
     folder = vault.resolve(schema.folder)
     rows: list[tuple[str, dict]] = []
     for path in sorted(folder.glob("*.md")):
-        if path.name == SCHEMA_FILE or not path.is_file():
-            continue
+        if path.name == SCHEMA_FILE or path.name.startswith(".") or not path.is_file():
+            continue  # a dot-named file is not a row (Vault refuses it)
+        if path.is_symlink() and not note_inside(vault.root, path):
+            continue  # a row linked in from outside the vault is not a row
         rel = f"{schema.folder}/{path.name}"
         # another agent may be replacing this row right now (a brief
         # PermissionError on Windows); ride it out like Vault.read does
@@ -258,7 +265,8 @@ def render_filename(schema: Schema, fields: dict) -> str:
     rendered = schema.filename.format(
         **{k: str(fields.get(k, "")) for k in schema.columns})
     rendered = _FILENAME_ILLEGAL.sub("-", rendered)
-    rendered = _WS.sub(" ", rendered).strip()
+    # a leading dot would make a hidden file, which the vault refuses to write
+    rendered = _WS.sub(" ", rendered).strip().lstrip(".").strip()
     return rendered[:120].rstrip()
 
 
@@ -464,21 +472,43 @@ def upsert(vault: Vault, sheet: str, fields: dict, body: str | None = None,
     merged.pop("created", None)
     merged.pop("agent", None)
     validate_fields(schema, merged, require_required=False)
-    text = vault.read(rel)
+    # Unlocked first pass: a call that changes nothing returns without
+    # waiting on (or failing against) the caretaker lock.
+    if not _patched_row(vault.read(rel), merged, agent, now)[0]:
+        return {"result": "updated", "path": rel, "changed": {}}
+    # Read, patch and write again under the caretaker lock (as write_note
+    # does outside Claude/): a second writer between our read and our
+    # write would otherwise have its change and its log line overwritten.
+    deadline = time.monotonic() + ROW_LOCK_WAIT_S
+    while True:
+        try:
+            with caretaker_lock(state_dir(vault.root)):
+                changed, new_text = _patched_row(vault.read(rel), merged, agent, now)
+                if changed:
+                    vault.write(rel, new_text, overwrite=True,
+                                confirm_outside_claude=True)
+            return {"result": "updated", "path": rel, "changed": changed}
+        except LockBusy:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+
+
+def _patched_row(text: str, merged: dict, agent: str,
+                 now: datetime) -> tuple[dict, str]:
+    """(changed map, new note text) for patching `merged` into a row."""
     fm_lines, note_body = _split(text)
     old = parse_frontmatter(text)
     changed = {k: {"from": _normalize_value(old.get(k)), "to": v}
                for k, v in merged.items() if _normalize_value(old.get(k)) != v}
     if not changed:
-        return {"result": "updated", "path": rel, "changed": {}}
+        return changed, text
     new_fm = _patch_lines(fm_lines, {k: v["to"] for k, v in changed.items()})
     new_fm = _patch_lines(new_fm, {"agent": agent})
     log = _log_line(changed, agent, now)
     if log:
         note_body = _append_log(note_body, log)
-    vault.write(rel, "---\n" + "\n".join(new_fm) + "\n---\n\n" + note_body,
-                overwrite=True, confirm_outside_claude=True)
-    return {"result": "updated", "path": rel, "changed": changed}
+    return changed, "---\n" + "\n".join(new_fm) + "\n---\n\n" + note_body
 
 
 _OPS = {"eq", "ne", "lt", "lte", "gt", "gte", "contains", "missing", "in", "nin"}

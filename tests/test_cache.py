@@ -17,7 +17,7 @@ REL = {"from": "Acme Corp", "from_type": "organization", "rel": "operates_in",
 @pytest.fixture
 def populated(vault, tmp_path):
     store = GraphStore(vault)
-    store.apply("Projects/Sentinel ESG.md", Extraction([ACME, CHAIN], [REL]))
+    store.apply("Projects/Harbor Ledger.md", Extraction([ACME, CHAIN], [REL]))
     vault.write("Claude/Inbox/interview.md", "Talked to [[Acme Corp]] folks.\n")
     store.apply("Claude/Inbox/interview.md", Extraction([ACME], []))
     db = tmp_path / "graph.db"
@@ -65,7 +65,7 @@ def test_find_entity_limit_ranks_before_cut(vault, tmp_path):
 def test_related_notes_shared_entity(populated, vault):
     got = cache.related_notes(populated, vault, "Claude/Inbox/interview.md", hops=1)
     paths = [r["path"] for r in got]
-    assert "Projects/Sentinel ESG.md" in paths
+    assert "Projects/Harbor Ledger.md" in paths
     assert any("Acme Corp" in r["via"] for r in got)
 
 
@@ -179,8 +179,8 @@ def _write_outside_claude(vault, rel: str, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-BRACKETED = "Applications/Initech - [2027] Software Engineer.md"
-TRAILING_BRACKET = "Applications/Globex - [role not specified].md"
+BRACKETED = "Reading/Initech Press - [2027] Field Guide.md"
+TRAILING_BRACKET = "Reading/Globex - [title not specified].md"
 
 
 @pytest.mark.parametrize("note_path", [BRACKETED, TRAILING_BRACKET])
@@ -188,8 +188,8 @@ def test_mention_of_note_whose_name_contains_brackets(vault, tmp_path, note_path
     # A "]" in the note name used to end the mention target early, so the row
     # was never written and related_notes reported "no connections".
     store = GraphStore(vault)
-    store.apply("Projects/Sentinel ESG.md", Extraction([ACME, CHAIN], [REL]))
-    _write_outside_claude(vault, note_path, "Applied via [[Acme Corp]].\n")
+    store.apply("Projects/Harbor Ledger.md", Extraction([ACME, CHAIN], [REL]))
+    _write_outside_claude(vault, note_path, "Ordered via [[Acme Corp]].\n")
     store.apply(note_path, Extraction([ACME], []))
     db = tmp_path / "graph.db"
     cache.rebuild(vault, db)
@@ -198,23 +198,23 @@ def test_mention_of_note_whose_name_contains_brackets(vault, tmp_path, note_path
         "Claude/Graph/Organizations/Acme Corp"
     ]
     related = cache.related_notes(db, vault, note_path, hops=1)
-    assert "Projects/Sentinel ESG.md" in [r["path"] for r in related]
+    assert "Projects/Harbor Ledger.md" in [r["path"] for r in related]
     assert cache.find_entity(db, "acme")[0]["mention_count"] == 2
 
 
 def test_bracketed_mention_keeps_its_evidence(vault, tmp_path):
     store = GraphStore(vault)
-    _write_outside_claude(vault, BRACKETED, "Applied.\n")
+    _write_outside_claude(vault, BRACKETED, "Ordered.\n")
     store.apply(BRACKETED, Extraction([dict(ACME, summary="A company.")], []))
     entity = "Claude/Graph/Organizations/Acme Corp.md"
     store.remove_mention(entity, BRACKETED)
-    store.add_mention(entity, BRACKETED, "Recruiter contact for the 2027 req.")
+    store.add_mention(entity, BRACKETED, "Editor contact for the 2027 edition.")
     db = tmp_path / "graph.db"
     cache.rebuild(vault, db)
     con = sqlite3.connect(db)
     rows = con.execute("SELECT note_path, evidence FROM mentions").fetchall()
     con.close()
-    assert rows == [(BRACKETED[:-3], "Recruiter contact for the 2027 req.")]
+    assert rows == [(BRACKETED[:-3], "Editor contact for the 2027 edition.")]
 
 
 @pytest.fixture
