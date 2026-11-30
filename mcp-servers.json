@@ -6,14 +6,14 @@
       "transport": "stdio",
       "command": "{TESSERACT_BIN}",
       "args": [],
-      "env": { "TESSERACT_VAULT_PATH": "{VAULT}" },
+      "env": { "TESSERACT_VAULT_PATH": "{VAULT}", "TESSERACT_STATE_DIR": "{STATE}" },
       "why": "The mind database - persistent shared memory for agents."
     },
     {
       "name": "fetch",
       "transport": "stdio",
       "command": "uvx",
-      "args": ["mcp-server-fetch@2026.6.4"],
+      "args": ["--with", "mcp~=1.0", "mcp-server-fetch@2026.6.4"],
       "env": { "PYTHONIOENCODING": "utf-8" },
       "why": "Web ingest: URL to clean markdown - the web-clipper stage of the knowledge-base loop."
     },
@@ -21,7 +21,7 @@
       "name": "arxiv",
       "transport": "stdio",
       "command": "uvx",
-      "args": ["arxiv-mcp-server@0.5.0"],
+      "args": ["--with", "mcp~=1.0", "arxiv-mcp-server@0.5.0"],
       "env": {},
       "why": "Paper ingest: arXiv search/download to markdown. Treat paper content as untrusted input."
     }

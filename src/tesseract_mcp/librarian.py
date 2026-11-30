@@ -659,26 +659,66 @@ def main() -> None:
         raise SystemExit(1)
 
 
-def status(vault: Vault) -> dict:
-    """Read-only view of the last sweep for the librarian_status tool."""
-    p = state_path(vault)
-    if not p.exists():
-        out = {"status": "no sweep yet"}
-        stale = _live_stale_proposals(vault)
-        if stale:  # a synced block can hold stale items before any local sweep
-            out["stale_proposals"] = stale
-        return out
+def _vault_history(vault: Vault) -> dict:
+    """Report provenance only; synced markdown cannot certify local caches."""
+    result = {
+        "path": LIBRARIAN_NOTE,
+        "scope": "retained_vault_reports",
+        "note": "Retained reports may come from another machine; they do not "
+                "establish current local cache health.",
+    }
     try:
-        state = load_state(vault)
-    except json.JSONDecodeError as e:
-        return {"status": "state file unreadable",
-                "error": str(e), "path": str(p)}
+        if not vault.resolve(LIBRARIAN_NOTE).exists():
+            return {**result, "status": "missing"}
+        text = vault.read(LIBRARIAN_NOTE)
+    except (VaultError, OSError, UnicodeError) as e:
+        return {**result, "status": "unreadable", "error": str(e)}
+
+    stamps = []
+    for line in text.splitlines():
+        if line.startswith("## Sweep "):
+            try:
+                stamps.append(datetime.strptime(line[9:].strip(), "%Y-%m-%d %H:%M"))
+            except ValueError:
+                continue
+    return {
+        **result,
+        "status": "available" if stamps else "no sweep reports",
+        "sweep_count": len(stamps),
+        "latest_reported_sweep": max(stamps).strftime("%Y-%m-%d %H:%M") if stamps else None,
+    }
+
+
+def status(vault: Vault) -> dict:
+    """Read-only machine sweep state, with separately labelled vault history.
+
+    A moved/synced vault retains Librarian.md but selects a different local
+    state directory. Never backfill local health or throttle state from it.
+    """
+    p = indexer.state_dir(vault.root, create=False) / STATE_FILE
+    provenance = {"state_scope": "selected_machine_state", "state_path": str(p),
+                  "vault_history": _vault_history(vault)}
+    try:
+        state = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            raise ValueError("machine state must be a JSON object")
+    except FileNotFoundError:
+        out = {**provenance, "status": "no sweep yet",
+               "note": "No sweep is recorded in this machine's selected state "
+                       "directory; retained vault reports do not establish "
+                       "local cache health."}
+        # a synced block can hold stale items before any local sweep
+        out["health"] = {"stale_proposals": _live_stale_proposals(vault)}
+        return out
+    except (ValueError, OSError) as e:
+        return {**provenance, "status": "state file unreadable",
+                "error": str(e)}
     # the synced proposals block is the truth on every machine; the stored
     # health count only reflects this machine's last applying sweep
     health = state.get("health")
     if isinstance(health, dict):
         health["stale_proposals"] = _live_stale_proposals(vault)
-    return state
+    return {**state, **provenance}
 
 
 def _live_stale_proposals(vault: Vault) -> int | dict:

@@ -255,7 +255,10 @@ syncs on one vault.
 ## MCP client configuration
 
 The server is a stdio process started by the `tesseract-mcp` console script.
-It needs one environment variable, `TESSERACT_VAULT_PATH`.
+It needs one environment variable, `TESSERACT_VAULT_PATH`. `mcp_sync` also pins
+`TESSERACT_STATE_DIR` into the client config; it is optional in a manual
+registration (add `-e TESSERACT_STATE_DIR=<dir>` to keep the server and the
+nightly sweep on one folder).
 
 **Claude Code**: `mcp_sync` does this for you; the manual equivalent is:
 
@@ -310,7 +313,7 @@ unless a call explicitly confirms otherwise.
 | | `graph_stats` | Entity, edge and mention counts |
 | | `consolidate_graph` | Merge duplicate entities (dry-run by default) |
 | **Organize** | `organize_vault` | Neighbor-vote filing sweep (dry-run by default) |
-| | `librarian_status` | Last sweep's results, health checks and pending proposals (read-only) |
+| | `librarian_status` | This machine's last sweep state (results, health checks, pending proposals), and separately the sweep reports kept in the vault (`vault_history`); read-only |
 | | `undo_move` | Reverse the organizer's most recent move of a note |
 
 ## Configuration
@@ -318,7 +321,7 @@ unless a call explicitly confirms otherwise.
 | Variable | Default | Purpose |
 |---|---|---|
 | `TESSERACT_VAULT_PATH` | required | Vault root the server opens |
-| `TESSERACT_STATE_DIR` | `~/.tesseract-mcp/<vault-hash>/` | Where caches and Librarian state live |
+| `TESSERACT_STATE_DIR` | `~/.tesseract-mcp/<vault-hash>/` | Where caches and Librarian state live. `mcp_sync` writes it into the client config; set it in the shell that runs `mcp_sync` if you use a custom folder, and re-register the server after moving the vault |
 | `TESSERACT_EXTRACTOR` | `codex` | Extraction backend: `codex` or `claude` |
 | `TESSERACT_EXTRACT_MODEL` | `haiku` | Per-note extraction model (`claude` backend only) |
 | `TESSERACT_CONSOLIDATE_MODEL` | `sonnet` | Consolidation model (`claude` backend only) |

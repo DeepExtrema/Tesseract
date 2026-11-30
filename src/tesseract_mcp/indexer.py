@@ -24,7 +24,7 @@ MAX_ATTEMPTS = 3
 CARETAKER_NOTES = frozenset({"Claude/Organizer.md", "Claude/Librarian.md"})
 
 
-def state_dir(vault_root: str | Path | None = None) -> Path:
+def state_dir(vault_root: str | Path | None = None, *, create: bool = True) -> Path:
     override = os.environ.get("TESSERACT_STATE_DIR")
     if override:
         d = Path(override)
@@ -37,7 +37,8 @@ def state_dir(vault_root: str | Path | None = None) -> Path:
             )
         digest = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()[:12]
         d = Path.home() / ".tesseract-mcp" / digest
-    d.mkdir(parents=True, exist_ok=True)
+    if create:
+        d.mkdir(parents=True, exist_ok=True)
     return d
 
 

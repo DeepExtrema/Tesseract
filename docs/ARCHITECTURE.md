@@ -339,8 +339,9 @@ sequence and records what happened.
   backend only (`codex` ignores them): `TESSERACT_EXTRACT_MODEL` (default
   `haiku`) for per-note extraction, `TESSERACT_CONSOLIDATE_MODEL` (default
   `sonnet`) for consolidation proposals. The read-only `librarian_status`
-  MCP tool returns the last sweep's step summaries, health results, and
-  pending proposal counts.
+  MCP tool returns this machine's last sweep state (step summaries, health
+  results, pending proposal counts) and, labelled separately as
+  `vault_history`, the sweep reports kept in the synced vault note.
 
 ## 7. Sync & storage
 

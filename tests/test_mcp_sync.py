@@ -64,6 +64,37 @@ def test_resolve_substitutes_repo_and_vault(tmp_path):
     assert "{VAULT}" in spec.env["TESSERACT_VAULT_PATH"]
 
 
+@pytest.mark.parametrize("override", [False, True])
+def test_resolve_pins_the_state_dir_the_indexer_would_use(tmp_path, monkeypatch, override):
+    from tesseract_mcp import indexer
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    if override:
+        monkeypatch.setenv("TESSERACT_STATE_DIR", str(tmp_path / "custom-state"))
+    else:
+        monkeypatch.delenv("TESSERACT_STATE_DIR", raising=False)
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    spec = ServerSpec(
+        name="tesseract", transport="stdio", command="x", url=None,
+        args=[], env={"TESSERACT_STATE_DIR": "{STATE}"}, why="",
+    )
+    out = resolve(spec, repo_root=tmp_path, vault=str(vault))
+    assert out.env["TESSERACT_STATE_DIR"] == str(
+        indexer.state_dir(vault, create=False)
+    )
+
+
+def test_resolve_raises_when_state_needed_but_vault_missing():
+    spec = ServerSpec(
+        name="tesseract", transport="stdio", command="x", url=None,
+        args=[], env={"TESSERACT_STATE_DIR": "{STATE}"}, why="",
+    )
+    with pytest.raises(MissingVaultError):
+        resolve(spec, repo_root=Path("C:/repo"), vault=None)
+
+
 def test_resolve_raises_when_vault_needed_but_missing(tmp_path):
     spec = ServerSpec(
         name="tesseract", transport="stdio", command="x", url=None,

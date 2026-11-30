@@ -85,6 +85,108 @@ def test_status_survives_corrupt_state_file(vault):
     result = librarian.status(vault)
     assert result["status"] == "state file unreadable"
     assert "error" in result
+    assert "path" not in result
+
+
+def test_status_distinguishes_retained_history_from_missing_local_state(vault):
+    vault.write(librarian.LIBRARIAN_NOTE,
+                "# Librarian\n\n## Sweep 2026-08-27 07:00\n- errors: none\n"
+                "\n## Sweep 2026-08-28 07:00\n- errors: none\n")
+
+    result = librarian.status(vault)
+
+    assert result["status"] == "no sweep yet"
+    assert result["state_scope"] == "selected_machine_state"
+    assert "selected state directory" in result["note"]
+    assert result["state_path"] == str(librarian.state_path(vault))
+    assert result["vault_history"]["status"] == "available"
+    assert result["vault_history"]["sweep_count"] == 2
+    assert result["vault_history"]["latest_reported_sweep"] == "2026-08-28 07:00"
+    assert "last_sweep" not in result
+    assert result["health"] == {"stale_proposals": 0}
+    assert "stale_proposals" not in result
+    assert not librarian.state_path(vault).exists()
+
+
+def test_status_counts_stale_proposals_before_any_local_sweep(vault):
+    from tesseract_mcp import organizer
+
+    block = organizer.render_proposal_block([{
+        "state": "needs-resolution", "path": "Loose.md", "suggested": "02 - Space",
+        "share": "0.9", "reason": "test", "proposed": "2026-01-01",
+        "stale_since": "2026-02-01"}])
+    vault.write(organizer.ORGANIZER_NOTE, organizer._NOTE_SEED + "\n" + block + "\n")
+
+    result = librarian.status(vault)
+
+    assert result["status"] == "no sweep yet"
+    assert result["health"]["stale_proposals"] == 1
+    assert "stale_proposals" not in result
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_status_does_not_create_missing_state_directory(vault, tmp_path, monkeypatch, override):
+    from pathlib import Path
+
+    if override:
+        state_root = tmp_path / "missing" / "state"
+        monkeypatch.setenv("TESSERACT_STATE_DIR", str(state_root))
+    else:
+        monkeypatch.delenv("TESSERACT_STATE_DIR")
+        monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+        state_root = tmp_path / "home"
+
+    result = librarian.status(vault)
+
+    assert result["status"] == "no sweep yet"
+    assert result["vault_history"]["status"] == "missing"
+    assert not state_root.exists()
+
+
+def test_status_keeps_machine_health_separate_from_newer_vault_report(vault):
+    state = {"last_sweep": "2026-07-09 12:00:00",
+             "health": {"pending_proposals": 3}, "errors": {"index": "failed"}}
+    librarian.save_state(vault, state)
+    original = librarian.state_path(vault).read_bytes()
+    vault.write(librarian.LIBRARIAN_NOTE, "# Librarian\n\n## Sweep 2026-08-28 07:00\n")
+
+    result = librarian.status(vault)
+
+    assert result["last_sweep"] == state["last_sweep"]
+    # stale_proposals is read live from the synced proposals block
+    assert result["health"] == {**state["health"], "stale_proposals": 0}
+    assert result["errors"] == state["errors"]
+    assert result["vault_history"]["latest_reported_sweep"] == "2026-08-28 07:00"
+    assert librarian.state_path(vault).read_bytes() == original
+
+
+def test_status_ignores_invalid_sweep_timestamps(vault):
+    vault.write(librarian.LIBRARIAN_NOTE,
+                "# Librarian\n\n## Sweep 2026-08-28 07:00\n"
+                "## Sweep 2026-02-30 07:00\n## Sweep unfinished\n"
+                "## Sweep 2026-07-09 12:00\n")
+    history = librarian.status(vault)["vault_history"]
+    assert history["sweep_count"] == 2
+    assert history["latest_reported_sweep"] == "2026-08-28 07:00"
+
+
+def test_status_survives_unreadable_history_without_losing_machine_state(vault):
+    librarian.save_state(vault, {"last_sweep": "2026-07-09 12:00:00"})
+    vault.resolve(librarian.LIBRARIAN_NOTE).write_bytes(b"\xff\xfe")
+    result = librarian.status(vault)
+    assert result["last_sweep"] == "2026-07-09 12:00:00"
+    assert result["vault_history"]["status"] == "unreadable"
+    assert "error" in result["vault_history"]
+
+
+@pytest.mark.parametrize("content", ["{not json", "[]", "null"])
+def test_status_preserves_history_when_machine_state_is_invalid(vault, content):
+    librarian.state_path(vault).write_text(content, encoding="utf-8")
+    vault.write(librarian.LIBRARIAN_NOTE, "# Librarian\n\n## Sweep 2026-08-28 07:00\n")
+    result = librarian.status(vault)
+    assert result["status"] == "state file unreadable"
+    assert result["vault_history"]["latest_reported_sweep"] == "2026-08-28 07:00"
+    assert "health" not in result
 
 
 from tesseract_mcp import cache, indexer

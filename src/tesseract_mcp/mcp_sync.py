@@ -1,4 +1,5 @@
-"""Curated MCP server bundle: manifest loading and additive sync into
+"""Curated MCP server bundle: manifest loading ({VAULT}/{STATE} placeholders)
+and additive sync into
 Claude Code's user-scope config (~/.claude.json).
 
 Additive only: existing mcpServers entries are NEVER modified or removed.
@@ -8,6 +9,7 @@ Drift and extras are reported with remediation commands for the human.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -58,18 +60,36 @@ def load_manifest(path: Path) -> list[ServerSpec]:
     return specs
 
 
+def _state_dir(vault: str) -> str:
+    """The cache directory tesseract would use for this vault.
+
+    Mirrors both rules of indexer.state_dir() on purpose rather than
+    importing it: mcp_sync must stay free of the indexer's heavy deps. A
+    non-empty TESSERACT_STATE_DIR in the environment running the sync wins;
+    otherwise the folder derived from the vault path. Pinning this into the
+    server env means the cache no longer follows $HOME, so a sandbox with a
+    temporary HOME cannot silently build a second, empty one.
+    """
+    override = os.environ.get("TESSERACT_STATE_DIR")
+    if override:
+        return str(Path(override))
+    digest = hashlib.sha256(str(Path(vault).resolve()).encode()).hexdigest()[:12]
+    return str(Path.home() / ".tesseract-mcp" / digest)
+
+
 def _sub(text: str, repo_root: Path, vault: str | None) -> str:
     out = text.replace(
         "{TESSERACT_BIN}",
         str(platforms.venv_script(repo_root, "tesseract-mcp")),
     )
     out = out.replace("{REPO}", str(repo_root))
-    if "{VAULT}" in out:
+    if "{VAULT}" in out or "{STATE}" in out:
         if vault is None:
             raise MissingVaultError(
-                "manifest entry needs {VAULT}: pass --vault or set TESSERACT_VAULT_PATH"
+                "manifest entry needs {VAULT}/{STATE}: pass --vault or set "
+                "TESSERACT_VAULT_PATH"
             )
-        out = out.replace("{VAULT}", vault)
+        out = out.replace("{VAULT}", vault).replace("{STATE}", _state_dir(vault))
     return out
 
 
@@ -227,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true",
                         help="report only; exit 1 if missing/drifted")
     parser.add_argument("--vault", default=os.environ.get("TESSERACT_VAULT_PATH"),
-                        help="vault path for {VAULT} (default: TESSERACT_VAULT_PATH env)")
+                        help="vault path for {VAULT}/{STATE} (default: TESSERACT_VAULT_PATH env)")
     parser.add_argument("--manifest", default=str(repo_root / "mcp-servers.json"))
     parser.add_argument("--config", default=str(Path.home() / ".claude.json"))
     args = parser.parse_args(argv)
