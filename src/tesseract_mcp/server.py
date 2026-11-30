@@ -481,7 +481,7 @@ def related_notes(path: str, hops: int = 2, limit: int = 20) -> list[dict]:
     N hops, ranked by connection strength (closer + more shared entities
     first) and capped at `limit`. Each result includes the entity chain
     explaining the connection — the GraphRAG way to gather context beyond
-    text search."""
+    text search. hops must be >= 1."""
     return cache_mod.related_notes(
         _graph_db(), get_vault(), path, hops=hops, limit=limit
     )

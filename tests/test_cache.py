@@ -113,6 +113,12 @@ def test_same_name_different_type_not_conflated(vault, tmp_path):
     assert top[0]["relations"] == []
 
 
+@pytest.mark.parametrize("hops", [0, -1])
+def test_related_notes_rejects_hops_below_one(populated, vault, hops):
+    with pytest.raises(ValueError, match="hops must be >= 1"):
+        cache.related_notes(populated, vault, "Claude/Inbox/interview.md", hops=hops)
+
+
 def test_related_notes_excludes_self_without_md_suffix(populated, vault):
     got = cache.related_notes(populated, vault, "Claude/Inbox/interview", hops=1)  # no .md
     assert "Claude/Inbox/interview.md" not in [r["path"] for r in got]

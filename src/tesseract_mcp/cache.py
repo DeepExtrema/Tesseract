@@ -183,6 +183,8 @@ def related_notes(
     out can no longer flood the result — the cap keeps the K strongest."""
     if limit < 0:
         raise ValueError(f"limit must be >= 0, got {limit}")
+    if hops < 1:
+        raise ValueError(f"hops must be >= 1, got {hops}")
     con = _connect(db_path)
     # normalize once: entity_path/mentions.note_path are stored without .md
     lookup = path[:-3] if path.endswith(".md") else path
