@@ -354,13 +354,23 @@ def write_note(
     """General write. Refuses paths outside Claude/ unless
     confirm_outside_claude=True — set it ONLY when the user explicitly
     asked for the write. Refuses to replace existing notes unless
-    overwrite=True."""
-    get_vault().write(
-        path,
-        content,
-        overwrite=overwrite,
-        confirm_outside_claude=confirm_outside_claude,
-    )
+    overwrite=True. A write outside Claude/ takes the caretaker lock and
+    is refused (LockBusy) while a sweep or other caretaker holds it."""
+    vault = get_vault()
+
+    def write() -> None:
+        vault.write(
+            path,
+            content,
+            overwrite=overwrite,
+            confirm_outside_claude=confirm_outside_claude,
+        )
+
+    if vault.in_claude(path):
+        write()
+    else:
+        with _caretaker():
+            write()
     return path
 
 

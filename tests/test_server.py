@@ -284,6 +284,20 @@ def test_context_bundle_rejects_negative_related_limit():
         server.context_bundle("ingestion pipeline", related_limit=-1)
 
 
+def test_write_note_outside_claude_refused_while_caretaker_lock_held(vault_dir):
+    from tesseract_mcp import indexer
+    from tesseract_mcp.locking import LockBusy, caretaker_lock
+
+    with caretaker_lock(indexer.state_dir(vault_dir)):
+        with pytest.raises(LockBusy):
+            server.write_note("Human Note.md", "hi\n", confirm_outside_claude=True)
+        assert not (vault_dir / "Human Note.md").exists()
+        server.write_note("Claude/Inbox/free.md", "hi\n")
+        assert (vault_dir / "Claude/Inbox/free.md").is_file()
+    server.write_note("Human Note.md", "hi\n", confirm_outside_claude=True)
+    assert (vault_dir / "Human Note.md").is_file()
+
+
 def test_context_bundle_without_graph_still_returns_hits():
     bundle = server.context_bundle("ingestion pipeline")
     assert bundle["hits"]
