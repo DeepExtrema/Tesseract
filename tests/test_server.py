@@ -247,6 +247,43 @@ def test_context_bundle_composes_search_and_graph(monkeypatch):
     assert isinstance(bundle["related_notes"], list)
 
 
+@pytest.fixture
+def shared_entity_graph(monkeypatch):
+    """Every note mentions Acme Corp, so every note is related to every other."""
+    from tesseract_mcp.extractor import Extraction
+
+    class FakeExtractor:
+        def extract(self, path, content):
+            return Extraction(
+                [{"name": "Acme Corp", "type": "organization", "aliases": [], "summary": "Co."}],
+                [],
+            )
+
+    monkeypatch.setattr(server, "_make_extractor", lambda: FakeExtractor())
+    server.index_brain()
+
+
+def test_context_bundle_hit_never_in_its_own_related_notes(shared_entity_graph):
+    bundle = server.context_bundle("ingestion pipeline")
+    hit_paths = {h["path"] for h in bundle["hits"]}
+    assert hit_paths
+    assert bundle["related_notes"]
+    assert not hit_paths & {r["path"] for r in bundle["related_notes"]}
+
+
+def test_context_bundle_related_limit_caps_related_notes(shared_entity_graph):
+    assert len(server.context_bundle("ingestion pipeline", limit=1)["related_notes"]) > 1
+    one = server.context_bundle("ingestion pipeline", limit=1, related_limit=1)
+    assert len(one["related_notes"]) == 1
+    zero = server.context_bundle("ingestion pipeline", limit=1, related_limit=0)
+    assert zero["related_notes"] == []
+
+
+def test_context_bundle_rejects_negative_related_limit():
+    with pytest.raises(VaultError, match="related_limit must be >= 0"):
+        server.context_bundle("ingestion pipeline", related_limit=-1)
+
+
 def test_context_bundle_without_graph_still_returns_hits():
     bundle = server.context_bundle("ingestion pipeline")
     assert bundle["hits"]

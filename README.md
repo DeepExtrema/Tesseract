@@ -289,7 +289,7 @@ unless a call explicitly confirms otherwise.
 |---|---|---|
 | **Orient** | `onboard` | Call first: constitution, routing, cheat-sheet, graph status |
 | **Retrieve** | `search_brain` | Hybrid search with optional tag/folder filters |
-| | `context_bundle` | Search hits plus their graph entities and related notes in one call; the related list is capped at 20 |
+| | `context_bundle` | Search hits plus their graph entities and related notes in one call; the related list is capped at `related_limit` (default 20) and never repeats a hit |
 | | `recall_bundle` | Read-only raw material for `/digest` (`mode="digest"`) and `/resume` (`mode="resume"`) |
 | | `read_note` | Read any note |
 | | `query_notes` | Filter notes by frontmatter metadata |

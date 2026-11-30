@@ -144,11 +144,18 @@ def search_brain(
 
 
 @mcp.tool()
-def context_bundle(query: str, hops: int = 2, limit: int = 10) -> dict:
+def context_bundle(
+    query: str, hops: int = 2, limit: int = 10,
+    related_limit: int = cache_mod.RELATED_LIMIT,
+) -> dict:
     """One-call GraphRAG context: hybrid-search hits for the query, the
     graph entities those hits mention, and notes connected to those entities
     within N hops — instead of chaining search_brain, find_entity, and
-    related_notes across separate calls."""
+    related_notes across separate calls. A search hit never repeats in
+    related_notes, which holds at most related_limit (default 20, >= 0)
+    notes in total."""
+    if related_limit < 0:
+        raise VaultError(f"related_limit must be >= 0, got {related_limit}")
     vault = get_vault()
     hits = hybrid.hybrid_search(
         vault, indexer.state_dir(vault.root), _get_embedder(), query, limit=limit,
@@ -161,16 +168,20 @@ def context_bundle(query: str, hops: int = 2, limit: int = 10) -> dict:
 
     entity_paths: set[str] = set()
     related: list[dict] = []
-    seen_related: set[str] = set()
+    # hit paths and related paths both carry .md; a hit is never its own context
+    seen_related: set[str] = {h.path for h in hits}
     for h in hits:
         entity_paths.update(cache_mod.note_entity_paths(db, h.path))
-        for r in cache_mod.related_notes(db, vault, h.path, hops=hops):
+        if len(related) >= related_limit:
+            continue
+        for r in cache_mod.related_notes(
+            db, vault, h.path, hops=hops, limit=related_limit,
+        ):
             if r["path"] not in seen_related:
                 seen_related.add(r["path"])
                 related.append(r)
-    # per-hit lists arrive ranked; cap the merged expansion so a hub-heavy
-    # graph can't flood the bundle
-    related = related[:cache_mod.RELATED_LIMIT]
+                if len(related) >= related_limit:
+                    break
 
     entities = cache_mod.entities_at(db, sorted(entity_paths))
     return {"hits": result_hits, "entities": entities, "related_notes": related}
@@ -419,7 +430,7 @@ def onboard() -> dict:
         "get_backlinks(path) / list_recent(n)",
         "index_brain(force?) — extract entities into the semantic graph",
         "find_entity(query, type?, limit?) / related_notes(path, hops?) / graph_stats()",
-        "context_bundle(query, hops?, limit?) — one call: hybrid hits + entities + related notes",
+        "context_bundle(query, hops?, limit?, related_limit?) — one call: hybrid hits + entities + related notes",
         "recall_bundle(mode, project?, since?) — digest/resume raw material for the recall skills",
         "consolidate_graph(apply?) — merge duplicate entities (dry-run default)",
         "organize_vault(apply?) / undo_move(path) — neighbor-vote filing; dry-run default",
