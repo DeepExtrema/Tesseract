@@ -226,11 +226,13 @@ def organize_vault(apply: bool = False) -> dict:
 
 @mcp.tool()
 def librarian_status() -> dict:
-    """Last Librarian caretaker sweep: per-step results, health checks
-    (stale embeddings, manifest drift, orphaned entities, cache consistency),
-    pending proposal counts, and `stale_proposals` (filing proposals
-    unanswered for 30 days or more). Read-only — the sweep itself runs on a
-    schedule via `python -m tesseract_mcp.librarian`."""
+    """Last Librarian caretaker sweep on this machine: per-step results,
+    health checks (stale embeddings, manifest drift, orphaned entities, cache
+    consistency), pending proposal counts, and `health.stale_proposals`
+    (filing proposals unanswered for 30 days or more). "no sweep yet" means
+    none is recorded on this machine; sweep reports kept in the synced vault
+    note are listed separately under `vault_history`. Read-only — the sweep
+    itself runs on a schedule via `python -m tesseract_mcp.librarian`."""
     return librarian_mod.status(get_vault())
 
 
