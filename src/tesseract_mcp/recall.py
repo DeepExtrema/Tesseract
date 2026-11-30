@@ -9,16 +9,19 @@ Spec: docs/superpowers/specs/2026-07-10-recall-harness-design.md.
 from __future__ import annotations
 
 import argparse
+import functools
 import sys
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 
+from . import corpus
 from . import librarian as librarian_mod
 from . import organizer as organizer_mod
 from . import tasks as tasks_mod
 from .cache import find_entity
 from .indexer import db_path
 from .organizer import ORGANIZER_NOTE
-from .search import body_text, iter_note_files, parse_frontmatter
+from .search import body_text
 from .vault import Vault, VaultError
 
 DIGEST_DEFAULT_DAYS = 7
@@ -36,16 +39,20 @@ def _section(fn) -> dict:
         return {"status": "error", "error": f"{type(e).__name__}: {e}"}
 
 
-def _notes_since(
-    vault: Vault, cutoff: datetime, folder: str | None = None
-) -> list[dict]:
+def _notes_since(notes: Sequence[corpus.Note], cutoff: datetime) -> list[dict]:
     out = []
-    for path, rel in iter_note_files(vault, folder):
-        mtime = datetime.fromtimestamp(path.stat().st_mtime)
+    for note in notes:
+        mtime = datetime.fromtimestamp(note.mtime)
         if mtime >= cutoff:
-            out.append({"path": rel, "modified": mtime.strftime(TS_FMT)})
+            out.append({"path": note.rel, "modified": mtime.strftime(TS_FMT)})
     out.sort(key=lambda n: n["modified"], reverse=True)
     return out
+
+
+def _snapshot(vault: Vault) -> Callable[[], corpus.Snapshot]:
+    """One index refresh shared by a bundle's sections, taken by the first
+    section that needs it, so a failed refresh fails only that section."""
+    return functools.cache(lambda: corpus.refresh(vault))
 
 
 def digest_bundle(
@@ -59,10 +66,14 @@ def digest_bundle(
             raise VaultError(f"since must be YYYY-MM-DD: {since!r}") from e
     else:
         cutoff = now - timedelta(days=DIGEST_DEFAULT_DAYS)
+    snapshot = _snapshot(vault)
+
+    def _since(folder: str | None = None) -> list[dict]:
+        return _notes_since(snapshot().under(corpus.folder_parts(vault, folder)), cutoff)
 
     def _tasks() -> dict:
-        all_tasks = tasks_mod.list_tasks(vault, include_done=True)
-        changed = {n["path"] for n in _notes_since(vault, cutoff)}
+        all_tasks = tasks_mod.tasks_in(snapshot().ordered, include_done=True)
+        changed = {n["path"] for n in _since()}
         return {
             "open": [t for t in all_tasks if not t["done"]],
             "done_recently": [
@@ -82,15 +93,11 @@ def digest_bundle(
         "generated": now.strftime(TS_FMT),
         "since": cutoff.strftime("%Y-%m-%d"),
         "librarian": _section(lambda: {"report": librarian_mod.status(vault)}),
-        "recent_notes": _section(lambda: {"notes": _notes_since(vault, cutoff)}),
-        "inbox_captures": _section(
-            lambda: {"notes": _notes_since(vault, cutoff, folder="Claude/Inbox")}
-        ),
+        "recent_notes": _section(lambda: {"notes": _since()}),
+        "inbox_captures": _section(lambda: {"notes": _since("Claude/Inbox")}),
         "tasks": _section(_tasks),
         "proposals": _section(_proposals),
-        "new_entities": _section(
-            lambda: {"notes": _notes_since(vault, cutoff, folder="Claude/Graph")}
-        ),
+        "new_entities": _section(lambda: {"notes": _since("Claude/Graph")}),
     }
 
 
@@ -99,18 +106,17 @@ def _body_excerpt(text: str, limit: int = 400) -> str:
     return " ".join(body_text(text).split())[:limit]
 
 
-def _session_notes(vault: Vault, project: str, limit: int) -> list[dict]:
+def _session_notes(notes: Sequence[corpus.Note], project: str, limit: int) -> list[dict]:
     q = project.casefold()
     sessions = []
-    for path, rel in iter_note_files(vault, "Claude/Sessions"):
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        meta = parse_frontmatter(text)
-        hay = f"{meta.get('project', '')} {path.stem}".casefold()
+    for note in notes:
+        text, meta, rel = note.text, note.meta, note.rel
+        hay = f"{meta.get('project', '')} {note.parts[-1][:-3]}".casefold()
         if q not in hay:
             continue
         created = str(meta.get("created") or "")
         if not created:
-            created = datetime.fromtimestamp(path.stat().st_mtime).strftime(TS_FMT)
+            created = datetime.fromtimestamp(note.mtime).strftime(TS_FMT)
         sessions.append(
             {"path": rel, "created": created, "excerpt": _body_excerpt(text)}
         )
@@ -120,6 +126,7 @@ def _session_notes(vault: Vault, project: str, limit: int) -> list[dict]:
 
 def resume_bundle(vault: Vault, project: str, limit: int = 10) -> dict:
     q = project.casefold()
+    snapshot = _snapshot(vault)
 
     def _decisions() -> dict:
         target = vault.resolve(DECISIONS_NOTE)
@@ -132,7 +139,7 @@ def resume_bundle(vault: Vault, project: str, limit: int = 10) -> dict:
         return {"lines": lines}
 
     def _open_tasks() -> dict:
-        tasks = tasks_mod.list_tasks(vault)
+        tasks = tasks_mod.tasks_in(snapshot().ordered)
         return {"tasks": [t for t in tasks if q in t["text"].casefold()]}
 
     def _entities() -> dict:
@@ -152,7 +159,10 @@ def resume_bundle(vault: Vault, project: str, limit: int = 10) -> dict:
         "mode": "resume",
         "project": project,
         "sessions": _section(
-            lambda: {"notes": _session_notes(vault, project, limit)}
+            lambda: {"notes": _session_notes(
+                snapshot().under(corpus.folder_parts(vault, "Claude/Sessions")),
+                project, limit,
+            )}
         ),
         "decisions": _section(_decisions),
         "tasks": _section(_open_tasks),

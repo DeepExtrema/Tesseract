@@ -180,9 +180,11 @@ is never the source of truth.
   the entities and the typed edges between them; the note→entity mention
   hops at either end carry no relation label, only entity-to-entity edges
   do). `context_bundle` composes this with hybrid search in a single MCP
-  call: it runs `search_brain`, collects every entity mentioned by the hits,
-  and returns their `related_notes` alongside the hits — so a client doesn't
-  need three separate round-trips to assemble GraphRAG-style context.
+  call: it runs `search_brain`, collects the entities mentioned by the hits
+  (the 30 that the most hits mention, in short form, unless `detail` asks for
+  every entity in full), and returns their `related_notes` alongside the
+  hits — so a client doesn't need three separate round-trips to assemble
+  GraphRAG-style context.
 - **Consolidation.** LLM extraction inevitably produces near-duplicate
   entities ("Oracle VM" vs. "Oracle VM deploy"). `consolidate.py` gathers
   every entity note, asks the extractor backend to propose merge groups,

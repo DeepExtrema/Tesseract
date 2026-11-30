@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Default changed:** `context_bundle` returns at most 30 entities, those that the most hits mention first, each as `name`, `type`, `path`, `summary` and `mention_count`. It used to return every entity with its aliases and relations, which made a typical bundle about 80,000 characters; it is now about 12,000. Pass `detail=true` for every entity in full, in path order as before.
+- `query_notes`, `get_backlinks`, `list_recent`, `list_tasks` and `recall_bundle` answer from the in-memory note index that search uses, instead of reading every note on each call. Their answers are unchanged.
+- `graph.db` has indexes on the columns the graph tools look up by. An existing cache gets them the first time a graph tool opens it.
+
 ## 0.2.0 (2026-11-30)
 
 ### Highlights

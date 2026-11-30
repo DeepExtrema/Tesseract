@@ -3,8 +3,8 @@
 A search must see the vault as it is on disk now, and a vault is thousands of
 notes, so each refresh walks the tree with ``os.scandir`` (one ``stat`` per
 file) and re-reads only the notes whose file stamp changed. Parsed frontmatter,
-BM25 term counts and the content hash ride along with the text, so no search
-ever re-parses an unchanged note.
+BM25 term counts, wikilink targets and the content hash ride along with the
+text, so no search or metadata tool ever re-parses an unchanged note.
 
 The stamp is ``(mtime_ns, ctime_ns, size, inode)``. A file rewritten twice
 inside the filesystem's timestamp granularity can keep the same stamp, so a
@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import threading
 import time
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -62,18 +64,36 @@ class Note:
     total: int
     names: tuple[tuple[str, ...], ...]
     sha256: str
+    links: frozenset[str]
+    checkbox: bool
 
 
 @dataclass(frozen=True, eq=False)
 class Snapshot:
-    """The notes of one refresh. Immutable: searches read it without locks."""
+    """The notes of one refresh. Immutable: searches read it without locks.
+
+    ``ordered`` is every note in path order, superseded ones included, as the
+    metadata tools list them; ``live`` is the searchable subset in that order.
+    """
 
     generation: int
     by_rel: dict[str, Note]
+    ordered: tuple[Note, ...]
     live: tuple[Note, ...]
     position: dict[str, int]
     totals: np.ndarray
     named: dict[tuple[str, ...], tuple[int, ...]]
+
+    def under(self, folder_parts: tuple[str, ...]) -> Sequence[Note]:
+        """Every note below the folder, superseded ones included, in path
+        order."""
+        depth = len(folder_parts)
+        if not depth:
+            return self.ordered
+        return [
+            n for n in self.ordered
+            if len(n.parts) > depth and n.parts[:depth] == folder_parts
+        ]
 
     def select(
         self, tags: list[str] | None, folder_parts: tuple[str, ...]
@@ -103,6 +123,25 @@ def name_tokens(rel: str, meta: dict) -> tuple[tuple[str, ...], ...]:
     aliases = meta.get("aliases") or []
     names.extend(str(a) for a in (aliases if isinstance(aliases, list) else [aliases]))
     return tuple(dict.fromkeys(t for t in map(tuple, map(bm25.tokenize, names)) if t))
+
+
+_WIKILINK = re.compile(r"\[\[([^\]|#]+)")
+
+
+def link_names(text: str) -> frozenset[str]:
+    """Case-folded file names the note's ``[[wikilinks]]`` point at, folder
+    and heading or alias dropped: ``[[Work/Plan#Goals|plan]]`` is ``plan``."""
+    if "[[" not in text:
+        return frozenset()
+    return frozenset(
+        link.strip().split("/")[-1].casefold() for link in _WIKILINK.findall(text)
+    )
+
+
+def has_checkbox(text: str) -> bool:
+    """True when the text holds a Markdown checkbox. Every task line
+    ``tasks.list_tasks`` reads holds one, so it skips notes without."""
+    return "[ ] " in text or "[x] " in text or "[X] " in text
 
 
 def _sort_key(parts: tuple[str, ...]) -> tuple[str, ...]:
@@ -141,6 +180,8 @@ def _build_note(
         total=len(tokens) + TITLE_WEIGHT * len(title),
         names=name_tokens(rel, meta),
         sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        links=link_names(text),
+        checkbox=has_checkbox(text),
     )
 
 
@@ -208,12 +249,8 @@ class NoteIndex:
             return self._snapshot  # type: ignore[return-value]
 
     def _build_snapshot(self) -> Snapshot:
-        live = tuple(
-            sorted(
-                (n for n in self._notes.values() if not n.superseded),
-                key=lambda n: n.sort_key,
-            )
-        )
+        ordered = tuple(sorted(self._notes.values(), key=lambda n: n.sort_key))
+        live = tuple(n for n in ordered if not n.superseded)
         named: dict[tuple[str, ...], list[int]] = {}
         for i, note in enumerate(live):
             for name in note.names:
@@ -221,6 +258,7 @@ class NoteIndex:
         return Snapshot(
             generation=self._generation,
             by_rel=self._notes,
+            ordered=ordered,
             live=live,
             position={n.rel: i for i, n in enumerate(live)},
             totals=np.array([n.total for n in live], dtype=np.float64),

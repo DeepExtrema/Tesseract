@@ -143,17 +143,28 @@ def search_brain(
     return [{"path": h.path, "excerpt": h.excerpt} for h in hits]
 
 
+# Entity records in a default context_bundle. A hit can mention dozens of
+# entities, and their records were nine tenths of a bundle's size.
+BUNDLE_ENTITIES = 30
+
+
 @mcp.tool()
 def context_bundle(
     query: str, hops: int = 2, limit: int = 10,
     related_limit: int = cache_mod.RELATED_LIMIT,
+    detail: bool = False,
 ) -> dict:
     """One-call GraphRAG context: hybrid-search hits for the query, the
     graph entities those hits mention, and notes connected to those entities
     within N hops — instead of chaining search_brain, find_entity, and
     related_notes across separate calls. hops must be >= 1. A search hit
     never repeats in related_notes, which holds at most related_limit
-    (default 20, >= 0) notes in total."""
+    (default 20, >= 0) notes in total.
+
+    entities holds at most 30 of them, those that the most hits mention
+    first, each as name, type, path, summary and mention_count. detail=true
+    returns every entity in path order, with aliases and relations as well:
+    several times the text, so ask for it only when relations are needed."""
     if hops < 1:
         raise VaultError(f"hops must be >= 1, got {hops}")
     if related_limit < 0:
@@ -168,12 +179,14 @@ def context_bundle(
     if not db.exists():
         return {"hits": result_hits, "entities": [], "related_notes": []}
 
-    entity_paths: set[str] = set()
+    # entity path -> [hits mentioning it, position of the first such hit]
+    mentioned: dict[str, list[int]] = {}
     related: list[dict] = []
     # hit paths and related paths both carry .md; a hit is never its own context
     seen_related: set[str] = {h.path for h in hits}
-    for h in hits:
-        entity_paths.update(cache_mod.note_entity_paths(db, h.path))
+    for position, h in enumerate(hits):
+        for entity_path in cache_mod.note_entity_paths(db, h.path):
+            mentioned.setdefault(entity_path, [0, position])[0] += 1
         if len(related) >= related_limit:
             continue
         # a hit's list can hold every other hit; ask for that many more so
@@ -187,7 +200,13 @@ def context_bundle(
                 if len(related) >= related_limit:
                     break
 
-    entities = cache_mod.entities_at(db, sorted(entity_paths))
+    if detail:
+        entity_paths = sorted(mentioned)
+    else:
+        entity_paths = sorted(
+            mentioned, key=lambda p: (-mentioned[p][0], mentioned[p][1], p)
+        )[:BUNDLE_ENTITIES]
+    entities = cache_mod.entities_at(db, entity_paths, detail=detail)
     return {"hits": result_hits, "entities": entities, "related_notes": related}
 
 
@@ -449,7 +468,7 @@ def onboard() -> dict:
         "get_backlinks(path, limit?) / list_recent(n)",
         "index_brain(force?) — extract entities into the semantic graph",
         "find_entity(query, type?, limit?) / related_notes(path, hops?) / graph_stats()",
-        "context_bundle(query, hops?, limit?, related_limit?) — one call: hybrid hits + entities + related notes",
+        "context_bundle(query, hops?, limit?, related_limit?, detail?) — one call: hybrid hits + entities + related notes",
         "recall_bundle(mode, project?, since?) — digest/resume raw material for the recall skills",
         "consolidate_graph(apply?) — merge duplicate entities (dry-run default)",
         "organize_vault(apply?) / undo_move(path) — neighbor-vote filing; dry-run default",

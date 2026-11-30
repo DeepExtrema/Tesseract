@@ -98,3 +98,21 @@ def test_list_recent_orders_newest_first(vault):
     got = graph.list_recent(vault, n=2)
     assert got[0]["path"] == "Claude/Inbox/new.md"
     assert len(got) == 2 and all("modified" in r for r in got)
+
+
+def test_tools_on_the_note_index_see_a_note_changed_between_calls(vault):
+    from tesseract_mcp import tasks
+
+    vault.write("Claude/Inbox/ref.md", "Nothing yet.\n")
+    assert graph.get_backlinks(vault, "Claude/Concepts/CouchDB.md") == []
+    assert tasks.list_tasks(vault) == []
+    vault.write(
+        "Claude/Inbox/ref.md", "See [[CouchDB]].\n- [ ] read it\n", overwrite=True
+    )
+    assert graph.get_backlinks(vault, "Claude/Concepts/CouchDB.md") == ["Claude/Inbox/ref.md"]
+    assert tasks.list_tasks(vault) == [
+        {"path": "Claude/Inbox/ref.md", "text": "read it", "done": False}
+    ]
+    vault.resolve("Claude/Inbox/ref.md").unlink()
+    assert graph.get_backlinks(vault, "Claude/Concepts/CouchDB.md") == []
+    assert [r["path"] for r in graph.list_recent(vault, n=100)].count("Claude/Inbox/ref.md") == 0

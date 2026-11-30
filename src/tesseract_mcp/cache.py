@@ -6,8 +6,10 @@ import json
 import os
 import re
 import sqlite3
+import time
 from pathlib import Path
 
+from . import corpus
 from .graphstore import (
     GRAPH_ROOT,
     MENTION_LINE,
@@ -24,6 +26,17 @@ CREATE TABLE entities (path TEXT, name TEXT, type TEXT, summary TEXT, aliases TE
 CREATE TABLE edges (src_path TEXT, rel TEXT, dst_path TEXT);
 CREATE TABLE mentions (entity_path TEXT, note_path TEXT, evidence TEXT);
 """
+
+# Every lookup the read tools make is by one of these columns. A cache built
+# before they existed gets them the first time a read tool opens it.
+INDEXES = """
+CREATE INDEX IF NOT EXISTS entities_path ON entities(path);
+CREATE INDEX IF NOT EXISTS edges_src ON edges(src_path);
+CREATE INDEX IF NOT EXISTS edges_dst ON edges(dst_path);
+CREATE INDEX IF NOT EXISTS mentions_entity ON mentions(entity_path);
+CREATE INDEX IF NOT EXISTS mentions_note ON mentions(note_path);
+"""
+INDEX_NAMES = frozenset(re.findall(r"EXISTS (\w+) ON", INDEXES))
 
 
 def rebuild(vault: Vault, db_path: Path) -> None:
@@ -73,6 +86,7 @@ def rebuild(vault: Vault, db_path: Path) -> None:
                         "INSERT INTO edges VALUES (?,?,?)",
                         (entity_path, rm.group(1), rm.group(2).strip()),
                     )
+    con.executescript(INDEXES)
     con.commit()
     con.close()
     os.replace(tmp, db_path)
@@ -81,6 +95,12 @@ def rebuild(vault: Vault, db_path: Path) -> None:
 def _connect(db_path: Path) -> sqlite3.Connection:
     con = sqlite3.connect(db_path)
     con.row_factory = sqlite3.Row
+    have = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    if not INDEX_NAMES <= have:
+        try:
+            con.executescript(INDEXES)
+        except sqlite3.OperationalError:
+            pass  # a read-only cache answers the same, only slower
     return con
 
 
@@ -95,22 +115,55 @@ def note_entity_paths(db_path: Path, note_path: str) -> list[str]:
     return sorted(r["entity_path"] for r in rows)
 
 
-def _path_name_map(con: sqlite3.Connection) -> dict[str, str]:
-    return {r["path"]: r["name"] for r in con.execute("SELECT path, name FROM entities")}
+# db path -> (file stamp, entity path -> name). The map is the largest read a
+# graph tool makes, and context_bundle makes it once per hit, so it is kept
+# while the file's stamp holds; rebuild() replaces the file, which changes it.
+# A file modified within corpus.RACY_NS is read every time, as notes are.
+_name_maps: dict[str, tuple[tuple[int, int, int, int], dict[str, str]]] = {}
 
 
-def _entity_dict(con: sqlite3.Connection, row, names_by_path: dict[str, str]) -> dict:
+def _path_name_map(db_path: Path) -> dict[str, str]:
+    """Entity path -> name for every entity in the cache. Call it before
+    opening the connection the answer is read with: a stamp taken first can
+    only be older than the data, which costs a re-read, never a stale map."""
+    read_ns = time.time_ns()
+    st = os.stat(db_path)
+    stamp = corpus.file_stamp(st)
+    cached = _name_maps.get(str(db_path))
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    con = _connect(db_path)
+    try:
+        names = {r["path"]: r["name"] for r in con.execute("SELECT path, name FROM entities")}
+    finally:
+        con.close()
+    if not corpus.is_racy(st, read_ns):
+        _name_maps[str(db_path)] = (stamp, names)
+    return names
+
+
+def _name(names_by_path: dict[str, str], path: str) -> str:
+    """An entity's name, or its file name when the cache has no such entity."""
+    return names_by_path[path] if path in names_by_path else Path(path).stem
+
+
+def _entity_dict(
+    con: sqlite3.Connection, row, names_by_path: dict[str, str], detail: bool = True
+) -> dict:
+    count = con.execute(
+        "SELECT COUNT(*) FROM mentions WHERE entity_path = ?", (row["path"],)
+    ).fetchone()[0]
+    brief = {"name": row["name"], "type": row["type"], "path": row["path"] + ".md",
+             "summary": row["summary"]}
+    if not detail:
+        return {**brief, "mention_count": count}
     relations = [
-        {"rel": e["rel"], "to": names_by_path.get(e["dst_path"], Path(e["dst_path"]).stem)}
+        {"rel": e["rel"], "to": _name(names_by_path, e["dst_path"])}
         for e in con.execute(
             "SELECT rel, dst_path FROM edges WHERE src_path = ?", (row["path"],)
         )
     ]
-    count = con.execute(
-        "SELECT COUNT(*) FROM mentions WHERE entity_path = ?", (row["path"],)
-    ).fetchone()[0]
-    return {"name": row["name"], "type": row["type"], "path": row["path"] + ".md",
-            "summary": row["summary"], "aliases": json.loads(row["aliases"]),
+    return {**brief, "aliases": json.loads(row["aliases"]),
             "relations": relations, "mention_count": count}
 
 
@@ -123,9 +176,9 @@ def find_entity(
     most mentions, then name, then path so the order is stable. Truncated to
     `limit` after ranking.
     """
+    names_by_path = _path_name_map(db_path)
     con = _connect(db_path)
     q = query.casefold()
-    names_by_path = _path_name_map(con)
     mention_counts = {
         r[0]: r[1]
         for r in con.execute(
@@ -153,17 +206,20 @@ def find_entity(
     return results
 
 
-def entities_at(db_path: Path, entity_paths: list[str]) -> list[dict]:
-    """find_entity-shaped dicts for exact entity paths (no .md), in order."""
+def entities_at(
+    db_path: Path, entity_paths: list[str], detail: bool = True
+) -> list[dict]:
+    """find_entity-shaped dicts for exact entity paths (no .md), in order.
+    detail=False leaves out aliases and relations, most of a record's size."""
+    names_by_path = _path_name_map(db_path)
     con = _connect(db_path)
-    names_by_path = _path_name_map(con)
     results = []
     for path in entity_paths:
         row = con.execute(
             "SELECT * FROM entities WHERE path = ?", (path,)
         ).fetchone()
         if row:
-            results.append(_entity_dict(con, row, names_by_path))
+            results.append(_entity_dict(con, row, names_by_path, detail))
     con.close()
     return results
 
@@ -185,10 +241,10 @@ def related_notes(
         raise ValueError(f"limit must be >= 0, got {limit}")
     if hops < 1:
         raise ValueError(f"hops must be >= 1, got {hops}")
+    names_by_path = _path_name_map(db_path)
     con = _connect(db_path)
     # normalize once: entity_path/mentions.note_path are stored without .md
     lookup = path[:-3] if path.endswith(".md") else path
-    names_by_path = _path_name_map(con)
     seed = [
         r["entity_path"]
         for r in con.execute(
@@ -197,7 +253,7 @@ def related_notes(
     ]
     # entity_path -> (chain rendered with names, hop distance from the note)
     reached: dict[str, tuple[str, int]] = {
-        e: (names_by_path.get(e, Path(e).stem), 1) for e in seed
+        e: (_name(names_by_path, e), 1) for e in seed
     }
     frontier = list(seed)
     hop = 1
@@ -214,7 +270,7 @@ def related_notes(
             ):
                 other = row[1]
                 if other not in reached:
-                    other_name = names_by_path.get(other, Path(other).stem)
+                    other_name = _name(names_by_path, other)
                     reached[other] = (
                         f"{reached[ent][0]} ({row[0]}) {other_name}", hop
                     )

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from datetime import datetime
 
-from .search import iter_note_files
+from . import corpus
 from .vault import NoteExists, Vault
 
 TASKS_FILE = "Claude/Tasks.md"
@@ -40,9 +41,17 @@ def list_tasks(
     vault: Vault, include_done: bool = False, folder: str | None = None
 ) -> list[dict]:
     """Scan the vault for checkbox tasks. Returns path, text, done per task."""
+    notes = corpus.refresh(vault).under(corpus.folder_parts(vault, folder))
+    return tasks_in(notes, include_done)
+
+
+def tasks_in(notes: Sequence[corpus.Note], include_done: bool = False) -> list[dict]:
+    """The checkbox tasks of the given index notes, in their order."""
     found: list[dict] = []
-    for path, rel in iter_note_files(vault, folder):
-        text = path.read_text(encoding="utf-8", errors="ignore")
+    for note in notes:
+        if not note.checkbox:  # no checkbox, so no line _TASK_LINE matches
+            continue
+        text, rel = note.text, note.rel
         managed = False
         for line in text.splitlines():
             marker = _MANAGED_BLOCK.match(line)
