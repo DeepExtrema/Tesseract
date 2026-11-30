@@ -8,9 +8,9 @@ workload does not reach (limits of 0 and 1, missing folders and notes,
 negative hops). ``recall_bundle`` digest runs at a fixed clock so the dump
 does not depend on the day it is made.
 
-Run both sides against copies of the same vault and state folder; the dump
-holds note paths and text, so keep it outside the repository when the vault
-is private.
+Run both sides against copies of the same vault, with the state folder at the
+same path on both (the digest reports that path); the dump holds note paths
+and text, so keep it outside the repository when the vault is private.
 
     TESSERACT_VAULT_PATH=VAULT TESSERACT_STATE_DIR=STATE \
         PYTHONPATH=<checkout>/src python scripts/read_snapshot.py WORKLOAD.json OUT.json
@@ -50,9 +50,11 @@ def cases(workload: dict) -> list[tuple[str, dict]]:
     ):
         out += [(tool, args) for args in _distinct(ops.get(tool, []))]
     note = ops["get_backlinks"][0]["path"]
+    query = ops["context_bundle"][0]["query"]
     out += [
         ("query_notes", {"limit": 0}),
         ("query_notes", {"limit": 1}),
+        ("query_notes", {"limit": -1}),
         ("query_notes", {"limit": 100000}),
         ("query_notes", {"project": "TESSERACT-MCP", "limit": 100000}),
         ("query_notes", {"tags": ["Tesseract", "backfill"]}),
@@ -68,6 +70,10 @@ def cases(workload: dict) -> list[tuple[str, dict]]:
         ("list_tasks", {"folder": "Claude/Tasks.md"}),
         ("list_tasks", {"folder": "No Such Folder"}),
         ("get_backlinks", {"path": "Claude/Tasks.md"}),
+        ("get_backlinks", {"path": "Claude/Tasks.md", "limit": 100000}),
+        ("get_backlinks", {"path": "Claude/Tasks.md", "limit": 1}),
+        ("get_backlinks", {"path": "Claude/Tasks.md", "limit": 0}),
+        ("get_backlinks", {"path": "Claude/Tasks.md", "limit": -1}),
         ("get_backlinks", {"path": "No Such Note.md"}),
         ("get_backlinks", {"path": "../outside.md"}),
         ("recall_bundle", {"mode": "digest", "since": "2026-11-01"}),
@@ -78,6 +84,10 @@ def cases(workload: dict) -> list[tuple[str, dict]]:
         ("related_notes", {"path": note, "hops": 1}),
         ("related_notes", {"path": note, "hops": -1}),
         ("related_notes", {"path": note, "hops": 2, "limit": 100}),
+        ("context_bundle", {"query": query, "hops": 1}),
+        ("context_bundle", {"query": query, "hops": 0}),
+        ("context_bundle", {"query": query, "limit": 3, "related_limit": 5}),
+        ("context_bundle", {"query": query, "related_limit": 0}),
     ]
     return out
 

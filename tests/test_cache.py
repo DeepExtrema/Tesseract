@@ -274,3 +274,52 @@ def test_related_notes_cycle_scores_by_hop(cyclic, vault):
     # D joins at hop 3 (1/3), ranked last
     assert scores(3) == ["Projects/Note B.md", "Projects/Note C.md", "Projects/Note D.md"]
     assert scores(50) == scores(3)
+
+
+def _drop_indexes(db):
+    con = sqlite3.connect(db)
+    for name in cache.INDEX_NAMES:
+        con.execute(f"DROP INDEX {name}")
+    con.commit()
+    con.close()
+
+
+def _index_names(db):
+    con = sqlite3.connect(db)
+    names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    con.close()
+    return names
+
+
+def test_cache_built_before_the_indexes_gets_them_on_first_read(populated, vault):
+    want = cache.related_notes(populated, vault, "Claude/Inbox/interview.md")
+    assert want
+    _drop_indexes(populated)
+    assert cache.related_notes(populated, vault, "Claude/Inbox/interview.md") == want
+    assert cache.INDEX_NAMES <= _index_names(populated)
+
+
+def test_read_only_cache_without_indexes_still_answers(populated, vault):
+    want = cache.find_entity(populated, "acme")
+    _drop_indexes(populated)
+    os.chmod(populated, 0o444)
+    try:
+        assert cache.find_entity(populated, "acme") == want
+    finally:
+        os.chmod(populated, 0o644)
+
+
+def test_entity_names_follow_a_rebuild(populated, vault):
+    def chain():
+        got = cache.related_notes(populated, vault, "Claude/Inbox/interview.md", hops=1)
+        return got[0]["via"]
+
+    # an old file stamp is trusted, so this call keeps the entity names
+    os.utime(populated, (1_000_000_000, 1_000_000_000))
+    assert chain() == "Acme Corp"
+    note = vault.resolve("Claude/Graph/Organizations/Acme Corp.md")
+    text = note.read_text(encoding="utf-8")
+    assert "# Acme Corp\n" in text
+    note.write_text(text.replace("# Acme Corp\n", "# Acme Corporation\n"), encoding="utf-8")
+    cache.rebuild(vault, populated)
+    assert chain() == "Acme Corporation"

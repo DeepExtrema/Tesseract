@@ -147,18 +147,23 @@ def _name(names_by_path: dict[str, str], path: str) -> str:
     return names_by_path[path] if path in names_by_path else Path(path).stem
 
 
-def _entity_dict(con: sqlite3.Connection, row, names_by_path: dict[str, str]) -> dict:
+def _entity_dict(
+    con: sqlite3.Connection, row, names_by_path: dict[str, str], detail: bool = True
+) -> dict:
+    count = con.execute(
+        "SELECT COUNT(*) FROM mentions WHERE entity_path = ?", (row["path"],)
+    ).fetchone()[0]
+    brief = {"name": row["name"], "type": row["type"], "path": row["path"] + ".md",
+             "summary": row["summary"]}
+    if not detail:
+        return {**brief, "mention_count": count}
     relations = [
         {"rel": e["rel"], "to": _name(names_by_path, e["dst_path"])}
         for e in con.execute(
             "SELECT rel, dst_path FROM edges WHERE src_path = ?", (row["path"],)
         )
     ]
-    count = con.execute(
-        "SELECT COUNT(*) FROM mentions WHERE entity_path = ?", (row["path"],)
-    ).fetchone()[0]
-    return {"name": row["name"], "type": row["type"], "path": row["path"] + ".md",
-            "summary": row["summary"], "aliases": json.loads(row["aliases"]),
+    return {**brief, "aliases": json.loads(row["aliases"]),
             "relations": relations, "mention_count": count}
 
 
@@ -201,8 +206,11 @@ def find_entity(
     return results
 
 
-def entities_at(db_path: Path, entity_paths: list[str]) -> list[dict]:
-    """find_entity-shaped dicts for exact entity paths (no .md), in order."""
+def entities_at(
+    db_path: Path, entity_paths: list[str], detail: bool = True
+) -> list[dict]:
+    """find_entity-shaped dicts for exact entity paths (no .md), in order.
+    detail=False leaves out aliases and relations, most of a record's size."""
     names_by_path = _path_name_map(db_path)
     con = _connect(db_path)
     results = []
@@ -211,7 +219,7 @@ def entities_at(db_path: Path, entity_paths: list[str]) -> list[dict]:
             "SELECT * FROM entities WHERE path = ?", (path,)
         ).fetchone()
         if row:
-            results.append(_entity_dict(con, row, names_by_path))
+            results.append(_entity_dict(con, row, names_by_path, detail))
     con.close()
     return results
 
