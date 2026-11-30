@@ -151,9 +151,11 @@ def context_bundle(
     """One-call GraphRAG context: hybrid-search hits for the query, the
     graph entities those hits mention, and notes connected to those entities
     within N hops — instead of chaining search_brain, find_entity, and
-    related_notes across separate calls. A search hit never repeats in
-    related_notes, which holds at most related_limit (default 20, >= 0)
-    notes in total."""
+    related_notes across separate calls. hops must be >= 1. A search hit
+    never repeats in related_notes, which holds at most related_limit
+    (default 20, >= 0) notes in total."""
+    if hops < 1:
+        raise VaultError(f"hops must be >= 1, got {hops}")
     if related_limit < 0:
         raise VaultError(f"related_limit must be >= 0, got {related_limit}")
     vault = get_vault()
@@ -174,8 +176,10 @@ def context_bundle(
         entity_paths.update(cache_mod.note_entity_paths(db, h.path))
         if len(related) >= related_limit:
             continue
+        # a hit's list can hold every other hit; ask for that many more so
+        # dropping them still leaves related_limit notes when they exist
         for r in cache_mod.related_notes(
-            db, vault, h.path, hops=hops, limit=related_limit,
+            db, vault, h.path, hops=hops, limit=related_limit + len(hits),
         ):
             if r["path"] not in seen_related:
                 seen_related.add(r["path"])
@@ -354,8 +358,9 @@ def write_note(
     """General write. Refuses paths outside Claude/ unless
     confirm_outside_claude=True — set it ONLY when the user explicitly
     asked for the write. Refuses to replace existing notes unless
-    overwrite=True. A write outside Claude/ takes the caretaker lock and
-    is refused (LockBusy) while a sweep or other caretaker holds it."""
+    overwrite=True. A confirmed write outside Claude/ takes the caretaker
+    lock and is refused (LockBusy) while a sweep or other caretaker holds
+    it."""
     vault = get_vault()
 
     def write() -> None:
@@ -366,11 +371,11 @@ def write_note(
             confirm_outside_claude=confirm_outside_claude,
         )
 
-    if vault.in_claude(path):
-        write()
-    else:
+    if confirm_outside_claude and not vault.in_claude(path):
         with _caretaker():
             write()
+    else:
+        write()
     return path
 
 

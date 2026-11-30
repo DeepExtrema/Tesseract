@@ -284,6 +284,33 @@ def test_context_bundle_rejects_negative_related_limit():
         server.context_bundle("ingestion pipeline", related_limit=-1)
 
 
+def test_context_bundle_rejects_hops_below_one():
+    with pytest.raises(VaultError, match="hops must be >= 1"):
+        server.context_bundle("ingestion pipeline", hops=0)
+
+
+def test_context_bundle_fills_related_limit_past_other_hits(
+    shared_entity_graph, monkeypatch
+):
+    from tesseract_mcp import cache, hybrid as hybrid_mod, indexer
+    from tesseract_mcp.search import Hit
+
+    for name in ("a", "b", "c"):
+        server.write_note(f"Claude/Inbox/{name}.md", f"note {name}\n")
+    server.index_brain()
+    vault = server.get_vault()
+    ranked = [r["path"] for r in cache.related_notes(
+        indexer.db_path(vault.root), vault, "Daily.md", hops=1, limit=100)]
+    assert len(ranked) >= 5
+    # every note ties, so ranking is by path: each hit heads the other's list
+    first, second = ranked[:2]
+    monkeypatch.setattr(
+        hybrid_mod, "hybrid_search",
+        lambda *args, **kwargs: [Hit(first, ""), Hit(second, "")])
+    bundle = server.context_bundle("anything", related_limit=3)
+    assert len(bundle["related_notes"]) == 3
+
+
 def test_write_note_outside_claude_refused_while_caretaker_lock_held(vault_dir):
     from tesseract_mcp import indexer
     from tesseract_mcp.locking import LockBusy, caretaker_lock
@@ -292,6 +319,8 @@ def test_write_note_outside_claude_refused_while_caretaker_lock_held(vault_dir):
         with pytest.raises(LockBusy):
             server.write_note("Human Note.md", "hi\n", confirm_outside_claude=True)
         assert not (vault_dir / "Human Note.md").exists()
+        with pytest.raises(VaultError, match="outside Claude/"):
+            server.write_note("Human Note.md", "hi\n")
         server.write_note("Claude/Inbox/free.md", "hi\n")
         assert (vault_dir / "Claude/Inbox/free.md").is_file()
     server.write_note("Human Note.md", "hi\n", confirm_outside_claude=True)

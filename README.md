@@ -464,8 +464,8 @@ instance and its own `TESSERACT_AGENT_NAME`; nothing needs a central coordinator
 - **Caretaker work stays serialized.** Indexing, organizing and consolidation still take
   the single caretaker lock, so autonomous agents cannot step on a sweep.
 - **The write contract still applies.** Agents write freely under `Claude/`; anything
-  else still needs `confirm_outside_claude=True`. A write outside `Claude/` is refused
-  while a sweep or another caretaker holds the lock.
+  else still needs `confirm_outside_claude=True`. A `write_note` outside `Claude/` is
+  refused while a sweep or another caretaker holds the lock.
 
 ## Going deeper
 
