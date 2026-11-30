@@ -8,6 +8,7 @@ Drift and extras are reported with remediation commands for the human.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -58,18 +59,32 @@ def load_manifest(path: Path) -> list[ServerSpec]:
     return specs
 
 
+def _state_dir(vault: str) -> str:
+    """The cache directory tesseract would derive for this vault.
+
+    Mirrors indexer.state_dir()'s fallback rule on purpose rather than
+    importing it: mcp_sync must stay free of the indexer's heavy deps.
+    Pinning this into the server env means the cache no longer follows
+    $HOME, so a sandbox with a temporary HOME cannot silently build a
+    second, empty one.
+    """
+    digest = hashlib.sha256(str(Path(vault).resolve()).encode()).hexdigest()[:12]
+    return str(Path.home() / ".tesseract-mcp" / digest)
+
+
 def _sub(text: str, repo_root: Path, vault: str | None) -> str:
     out = text.replace(
         "{TESSERACT_BIN}",
         str(platforms.venv_script(repo_root, "tesseract-mcp")),
     )
     out = out.replace("{REPO}", str(repo_root))
-    if "{VAULT}" in out:
+    if "{VAULT}" in out or "{STATE}" in out:
         if vault is None:
             raise MissingVaultError(
-                "manifest entry needs {VAULT}: pass --vault or set TESSERACT_VAULT_PATH"
+                "manifest entry needs {VAULT}/{STATE}: pass --vault or set "
+                "TESSERACT_VAULT_PATH"
             )
-        out = out.replace("{VAULT}", vault)
+        out = out.replace("{VAULT}", vault).replace("{STATE}", _state_dir(vault))
     return out
 
 
